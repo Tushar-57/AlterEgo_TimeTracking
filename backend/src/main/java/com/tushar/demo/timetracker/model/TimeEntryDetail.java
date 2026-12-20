@@ -30,6 +30,10 @@ public class TimeEntryDetail {
     @Column(name = "linked_goal", length = 255)
     private String linkedGoal;
 
+    /** low | medium | high | urgent, or null when the person gave none. */
+    @Column(name = "priority", length = 20)
+    private String priority;
+
     @Column(name = "focus_score")
     private Integer focusScore;
 
@@ -81,6 +85,14 @@ public class TimeEntryDetail {
 
     public void setLinkedGoal(String linkedGoal) {
         this.linkedGoal = linkedGoal;
+    }
+
+    public String getPriority() {
+        return priority;
+    }
+
+    public void setPriority(String priority) {
+        this.priority = priority;
     }
 
     public Integer getFocusScore() {

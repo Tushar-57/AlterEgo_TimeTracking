@@ -111,7 +111,10 @@ public class OnboardingController {
                             goalPayload.put("description", goal.getDescription());
                             goalPayload.put("category", goal.getCategory());
                             goalPayload.put("priority", goal.getPriority());
-                            goalPayload.put("milestones", goal.getMilestones() == null ? List.of() : goal.getMilestones());
+                            // Copied out of the Hibernate collection: the JSON is written after the
+                            // session closes, and a lazy proxy there failed the whole response
+                            // (the profile page showed "Couldn't load your profile").
+                            goalPayload.put("milestones", goal.getMilestones() == null ? List.of() : new java.util.ArrayList<>(goal.getMilestones()));
                             goalPayload.put("endDate", goal.getEndDate());
                             goalPayload.put("estimatedEffortHours", goal.getEstimatedEffortHours());
                             goalPayload.put("whyItMatters", goal.getWhyItMatters());

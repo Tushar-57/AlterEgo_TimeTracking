@@ -63,6 +63,9 @@ public class TimeEntry {
     private String linkedGoal;
 
     @Transient
+    private String priority;
+
+    @Transient
     private Integer focusScore;
 
     @Transient
@@ -134,6 +137,8 @@ public class TimeEntry {
     public void setPositionLeft(String positionLeft) { this.positionLeft = positionLeft; }
     public String getLinkedGoal() { return linkedGoal; }
     public void setLinkedGoal(String linkedGoal) { this.linkedGoal = linkedGoal; }
+    public String getPriority() { return priority; }
+    public void setPriority(String priority) { this.priority = priority; }
     public Integer getFocusScore() { return focusScore; }
     public void setFocusScore(Integer focusScore) { this.focusScore = focusScore; }
     public Integer getEnergyScore() { return energyScore; }

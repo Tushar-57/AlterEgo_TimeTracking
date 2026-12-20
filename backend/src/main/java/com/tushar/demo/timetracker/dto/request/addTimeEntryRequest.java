@@ -32,7 +32,8 @@ public record addTimeEntryRequest(
 		@Min(value = 1, message = "Energy score must be at least 1") @Max(value = 10, message = "Energy score cannot exceed 10") Integer energyScore,
 		@Size(max = 500, message = "Blockers cannot exceed 500 characters") String blockers,
 		@Size(max = 2000, message = "Context notes cannot exceed 2000 characters") String contextNotes,
-		@Size(max = 5000, message = "AI detail cannot exceed 5000 characters") String aiDetail)
+		@Size(max = 5000, message = "AI detail cannot exceed 5000 characters") String aiDetail,
+		@Size(max = 20, message = "Priority cannot exceed 20 characters") String priority)
 {
 	@AssertTrue(message = "End time must be after start time")
 	public boolean isEndTimeValid() {
@@ -72,6 +73,10 @@ public record addTimeEntryRequest(
 
 	public String getLinkedGoal() {
 		return linkedGoal;
+	}
+
+	public String getPriority() {
+		return priority;
 	}
 
 	public Integer getFocusScore() {

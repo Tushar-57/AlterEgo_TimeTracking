@@ -381,6 +381,7 @@ public class TimeEntryServiceImpl implements TimeEntryService {
             TimeEntryDetail copiedDetail = new TimeEntryDetail();
             copiedDetail.setTimeEntry(savedEntry);
             copiedDetail.setLinkedGoal(sourceDetail.getLinkedGoal());
+            copiedDetail.setPriority(sourceDetail.getPriority());
             copiedDetail.setFocusScore(sourceDetail.getFocusScore());
             copiedDetail.setEnergyScore(sourceDetail.getEnergyScore());
             copiedDetail.setBlockers(sourceDetail.getBlockers());
@@ -442,6 +443,7 @@ public class TimeEntryServiceImpl implements TimeEntryService {
 
         if (detail == null) {
             entry.setLinkedGoal(null);
+            entry.setPriority(null);
             entry.setFocusScore(null);
             entry.setEnergyScore(null);
             entry.setBlockers(null);
@@ -451,6 +453,7 @@ public class TimeEntryServiceImpl implements TimeEntryService {
         }
 
         entry.setLinkedGoal(detail.getLinkedGoal());
+        entry.setPriority(detail.getPriority());
         entry.setFocusScore(detail.getFocusScore());
         entry.setEnergyScore(detail.getEnergyScore());
         entry.setBlockers(detail.getBlockers());
@@ -478,6 +481,7 @@ public class TimeEntryServiceImpl implements TimeEntryService {
 
         detail.setTimeEntry(entry);
         detail.setLinkedGoal(normalizeText(request.getLinkedGoal()));
+        detail.setPriority(normalizePriority(request.getPriority()));
         detail.setFocusScore(request.getFocusScore());
         detail.setEnergyScore(request.getEnergyScore());
         detail.setBlockers(normalizeText(request.getBlockers()));
@@ -490,11 +494,24 @@ public class TimeEntryServiceImpl implements TimeEntryService {
     private boolean hasDetailPayload(addTimeEntryRequest request) {
         return request != null
                 && (request.getFocusScore() != null
+                || normalizePriority(request.getPriority()) != null
                 || request.getEnergyScore() != null
                 || normalizeText(request.getLinkedGoal()) != null
                 || normalizeText(request.getBlockers()) != null
                 || normalizeText(request.getContextNotes()) != null
                 || normalizeText(request.getAiDetail()) != null);
+    }
+
+    /** Only the four levels the app shows; anything else is "no priority". */
+    public static String normalizePriority(String value) {
+        if (value == null) {
+            return null;
+        }
+        String level = value.trim().toLowerCase(java.util.Locale.ROOT);
+        return switch (level) {
+            case "low", "medium", "high", "urgent" -> level;
+            default -> null;
+        };
     }
 
     private String normalizeText(String value) {

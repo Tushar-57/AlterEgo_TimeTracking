@@ -24,6 +24,7 @@ export type RawEntry = {
   positionTop?: string | null;
   positionLeft?: string | null;
   linkedGoal?: string | null;
+  priority?: string | null;
   focusScore?: number | null;
   energyScore?: number | null;
   blockers?: string | null;
@@ -44,7 +45,29 @@ export type Entry = {
   tagIds: number[];
   billable: boolean;
   notes: string;
+  linkedGoal: string | null;
+  priority: Priority | null;
   raw: RawEntry;
+};
+
+export type Priority = 'low' | 'medium' | 'high' | 'urgent';
+export const PRIORITY_LEVELS: Priority[] = ['urgent', 'high', 'medium', 'low'];
+export const toPriority = (value: unknown): Priority | null => {
+  const text = String(value ?? '').trim().toLowerCase();
+  if (text === 'critical') return 'urgent';
+  return (PRIORITY_LEVELS as string[]).includes(text) ? (text as Priority) : null;
+};
+export const PRIORITY_STYLE: Record<Priority, { label: string; text: string; bg: string; dot: string }> = {
+  urgent: { label: 'Urgent', text: 'text-destructive', bg: 'bg-destructive/15 border-destructive/40', dot: 'bg-destructive' },
+  high: { label: 'High', text: 'text-warning', bg: 'bg-warning/15 border-warning/40', dot: 'bg-warning' },
+  medium: { label: 'Medium', text: 'text-primary', bg: 'bg-primary/15 border-primary/40', dot: 'bg-primary' },
+  low: { label: 'Low', text: 'text-muted-foreground', bg: 'bg-muted border-border', dot: 'bg-muted-foreground' },
+};
+
+/** Lower sorts first. Unset sorts last. */
+export const priorityRank = (value: unknown) => {
+  const level = toPriority(value);
+  return level ? PRIORITY_LEVELS.indexOf(level) : 9;
 };
 
 export const NO_PROJECT_COLOR = '#94a3b8';
@@ -80,6 +103,8 @@ const toEntry = (raw: RawEntry): Entry | null => {
     tagIds: Array.isArray(raw.tagIds) ? raw.tagIds : [],
     billable: Boolean(raw.billable),
     notes: (raw.contextNotes ?? '').trim(),
+    linkedGoal: (raw.linkedGoal ?? '').trim() || null,
+    priority: toPriority(raw.priority),
     raw,
   };
 };
@@ -196,6 +221,45 @@ export const fetchTags = async (): Promise<Tag[]> => {
   return list.filter((tag) => tag && typeof tag.id === 'number');
 };
 
+export type Goal = { title: string; priority: Priority | null; category: string };
+
+/** The goals from onboarding, most important first. A person with no profile yet has none. */
+export const fetchGoals = async (): Promise<Goal[]> => {
+  const response = await request('/api/onboarding/getOnboardingData');
+  if (response.status === 404) return [];
+  if (!response.ok) throw await failure(response, 'Goals could not be loaded.');
+  const body = await response.json().catch(() => null);
+  const list: unknown[] = Array.isArray(body?.goals) ? body.goals : [];
+  return list
+    .map((goal) => {
+      const item = (goal ?? {}) as Record<string, unknown>;
+      return {
+        title: String(item.title ?? '').trim(),
+        priority: toPriority(item.priority),
+        category: String(item.category ?? '').trim(),
+      };
+    })
+    .filter((goal) => goal.title)
+    .sort((a, b) => priorityRank(a.priority) - priorityRank(b.priority));
+};
+
+const PROJECT_COLORS = ['#6366f1', '#0ea5e9', '#10b981', '#f59e0b', '#ef4444', '#ec4899', '#8b5cf6', '#14b8a6'];
+
+export const createProject = async (name: string): Promise<Project> => {
+  const response = await request('/api/projects', {
+    method: 'POST',
+    body: JSON.stringify({
+      name: name.trim(),
+      color: PROJECT_COLORS[Math.floor(Math.random() * PROJECT_COLORS.length)],
+      client: null,
+    }),
+  });
+  if (response.status === 409) throw new Error(`There is already a project called “${name.trim()}”.`);
+  if (!response.ok) throw await failure(response, 'The project could not be created.');
+  const body = await response.json().catch(() => null);
+  return body?.data ?? body;
+};
+
 const TAG_COLORS = ['#6366f1', '#8b5cf6', '#ec4899', '#ef4444', '#f59e0b', '#10b981', '#3b82f6', '#14b8a6'];
 
 export const createTag = async (name: string): Promise<Tag> => {
@@ -217,7 +281,17 @@ export type EntryDraft = {
   tagIds: number[];
   billable: boolean;
   notes: string;
+  /** Left out (undefined) means "keep what the entry already has". */
+  linkedGoal?: string | null;
+  priority?: Priority | null;
+  focusScore?: number | null;
+  energyScore?: number | null;
+  blockers?: string | null;
+  aiDetail?: string | null;
 };
+
+const pick = <T,>(value: T | undefined, fallback: T | null | undefined): T | null =>
+  value !== undefined ? value : fallback ?? null;
 
 /** The full body PUT and addTimer expect. Details the page does not edit are passed through. */
 const payload = (draft: EntryDraft, base?: RawEntry) => ({
@@ -230,12 +304,13 @@ const payload = (draft: EntryDraft, base?: RawEntry) => ({
   billable: draft.billable,
   positionTop: base?.positionTop ?? null,
   positionLeft: base?.positionLeft ?? null,
-  linkedGoal: base?.linkedGoal ?? null,
-  focusScore: base?.focusScore ?? null,
-  energyScore: base?.energyScore ?? null,
-  blockers: base?.blockers ?? null,
+  linkedGoal: pick(draft.linkedGoal, base?.linkedGoal),
+  priority: pick<string | null>(draft.priority, base?.priority),
+  focusScore: pick(draft.focusScore, base?.focusScore),
+  energyScore: pick(draft.energyScore, base?.energyScore),
+  blockers: pick(draft.blockers, base?.blockers),
   contextNotes: draft.notes.trim() || null,
-  aiDetail: base?.aiDetail ?? null,
+  aiDetail: pick(draft.aiDetail, base?.aiDetail),
 });
 
 export const draftFromEntry = (entry: Entry): EntryDraft => ({
@@ -246,11 +321,21 @@ export const draftFromEntry = (entry: Entry): EntryDraft => ({
   tagIds: entry.tagIds,
   billable: entry.billable,
   notes: entry.notes,
+  linkedGoal: entry.linkedGoal,
+  priority: entry.priority,
+  focusScore: entry.raw.focusScore ?? null,
+  energyScore: entry.raw.energyScore ?? null,
+  blockers: entry.raw.blockers ?? null,
+  aiDetail: entry.raw.aiDetail ?? null,
 });
 
-export const createEntry = async (draft: EntryDraft, base?: RawEntry) => {
+/** Resolves to the new entry's id, when the server says it. */
+export const createEntry = async (draft: EntryDraft, base?: RawEntry): Promise<number | null> => {
   const response = await request('/api/timers/addTimer', { method: 'POST', body: JSON.stringify(payload(draft, base)) });
   if (!response.ok) throw await failure(response, 'The entry could not be added.');
+  const body = await response.json().catch(() => null);
+  const id = body?.data?.id ?? body?.id;
+  return typeof id === 'number' ? id : null;
 };
 
 export const updateEntry = async (entry: Entry, draft: EntryDraft) => {

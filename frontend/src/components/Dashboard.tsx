@@ -1,533 +1,799 @@
-import { useCallback, useEffect, useState } from "react";
-import { useToast } from "./Calendar_updated/components/hooks/use-toast";
-import { useAuth } from "../context/AuthContext";
-import { CalendarSection } from "./Calendar_updated/screens/Fantastical/sections/CalendarSection/CalendarSection";
-import { CalendarEvent } from "./Calendar_updated/types";
-import { parseDateTimeAsLocal } from "../utils/utils";
-import { TodayBand } from "./Dashboard/TodayBand";
-import { useActiveTimer } from "../store/activeTimer";
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { ChevronLeft, ChevronRight, Copy, Pencil, Play, Plus, Search, Timer, Trash2, X } from 'lucide-react';
+import { useToast } from '../hooks/use-toast';
+import { useNow } from '../hooks/useNow';
+import { cn } from '../lib/utils';
+import { switchTimer, useActiveTimer } from '../store/activeTimer';
+import { ToastAction } from './ui/toast';
+import { TodayBand } from './Dashboard/TodayBand';
+import { TimeGrid } from './Dashboard/TimeGrid';
+import { MonthGrid } from './Dashboard/MonthGrid';
+import { AgendaList } from './Dashboard/AgendaList';
+import { PeriodSummary } from './Dashboard/PeriodSummary';
+import { ContextMenu, type ContextMenuItem } from './Dashboard/ContextMenu';
+import {
+  VIEW_KEYS,
+  VIEW_LABELS,
+  compactDuration,
+  loadRange,
+  matchesFilter,
+  rangeLabel,
+  shiftAnchor,
+  showsToday,
+  timeLabel,
+  visibleDays,
+  type CalendarFilter,
+  type CalendarView,
+} from './Dashboard/calendarModel';
+import { EntryDialog, type EditorState } from './TimeTracker/EntryDialog';
+import {
+  addDays,
+  createEntry,
+  createProject,
+  createTag,
+  deleteEntry,
+  draftFromEntry,
+  fetchEntries,
+  fetchGoals,
+  fetchProjects,
+  fetchTags,
+  isMarker,
+  loadPrefs,
+  sameDay,
+  startOfDay,
+  startOfWeek,
+  updateEntry,
+  type Entry,
+  type EntryDraft,
+  type Goal,
+  type Project,
+  type Tag,
+} from './TimeTracker/timerData';
 
-interface TimerEntryResponse {
-  id: number;
-  startTime: string;
-  duration: number;
-  description?: string;
-  projectId?: number | null;
-  project?: { id: number } | null;
-  tagIds?: number[];
-  billable?: boolean;
-  positionTop?: string;
-  positionLeft?: string;
-  linkedGoal?: string | null;
-  focusScore?: number | null;
-  energyScore?: number | null;
-  blockers?: string | null;
-  contextNotes?: string | null;
-  aiDetail?: string | null;
-  detail?: {
-    linkedGoal?: string | null;
-    focusScore?: number | null;
-    energyScore?: number | null;
-    blockers?: string | null;
-    contextNotes?: string | null;
-    aiDetail?: string | null;
-  } | null;
-  timeEntryDetail?: {
-    linkedGoal?: string | null;
-    focusScore?: number | null;
-    energyScore?: number | null;
-    blockers?: string | null;
-    contextNotes?: string | null;
-    aiDetail?: string | null;
-  } | null;
-}
+const VIEW_KEY = 'alterego_calendar_view';
+const MINUTE = 60_000;
 
-interface TimerEntryApiResponse {
-  success?: boolean;
-  message?: string;
-  data?: TimerEntryResponse[];
-}
-
-interface CalendarRange {
-  start: Date;
-  end: Date;
-}
-
-const formatLocalDateTime = (date: Date) => {
-  const pad = (value: number) => value.toString().padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
-    date.getHours()
-  )}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+const readCache = <T,>(key: string): T[] => {
+  try {
+    const value = JSON.parse(localStorage.getItem(key) || '[]');
+    return Array.isArray(value) ? value : [];
+  } catch {
+    return [];
+  }
 };
 
-export const calculatePosition = (startTime: string) => {
-  const startDate = parseDateTimeAsLocal(startTime);
-  const hours = startDate.getHours();
-  const minutes = startDate.getMinutes();
-  const dayIndex = startDate.getDay();
+const isTypingTarget = (target: EventTarget | null) => {
+  const element = target as HTMLElement | null;
+  return Boolean(element?.closest?.('input, textarea, select, [contenteditable="true"]'));
+};
 
-  const top = (hours * 72 + (minutes / 60) * 72).toFixed(2) + "px";
-  const columnWidth = (window.innerWidth - 96) / 7;
-  const left = (dayIndex * columnWidth).toFixed(2) + "px";
+const narrowScreen = () => typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches;
 
-  return { top, left };
+const initialView = (): CalendarView => {
+  const saved = localStorage.getItem(VIEW_KEY) as CalendarView | null;
+  if (saved && saved in VIEW_LABELS) return saved === 'week' && narrowScreen() ? 'day' : saved;
+  return narrowScreen() ? 'day' : 'week';
+};
+
+const greeting = (date: Date) => {
+  const hour = date.getHours();
+  return hour < 5 ? 'Working late' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
 };
 
 /**
- * Fallback only. A project's real colour (from /api/projects) is preferred so
- * the calendar and the Projects page agree; this palette is used when an entry
- * has no project or the project list hasn't loaded.
+ * The dashboard: today at a glance, then a calendar of what the time went to.
+ * Every entry can be moved, stretched, duplicated, restarted or opened right
+ * where it is, and the side panel says what the visible days add up to.
  */
-export const getColorForProject = (projectId: number | null): string => {
-  const palette = ["lightblue", "violet", "amber", "rose", "emerald"];
-  if (projectId === null || projectId === undefined) {
-    return "lightblue";
-  }
-
-  const index = Math.abs(projectId) % palette.length;
-  return palette[index];
-};
-
 export const Dashboard = () => {
-  const [calendarEvents, setCalendarEvents] = useState<CalendarEvent[]>([]);
-  const [projectColors, setProjectColors] = useState<Record<number, string>>({});
+  const navigate = useNavigate();
   const { toast } = useToast();
-  const { token, isAuthenticated } = useAuth();
+  const nowMs = useNow(true, 30_000);
+  const now = useMemo(() => new Date(nowMs), [nowMs]);
+  const timerVersion = useActiveTimer((state) => state.externalVersion);
 
-  // Entries are coloured by their project's own colour so the calendar matches
-  // the Projects page. Best-effort: on failure we fall back to the id palette.
+  const [view, setViewState] = useState<CalendarView>(initialView);
+  const [anchor, setAnchor] = useState(() => startOfDay(new Date()));
+  const [entries, setEntries] = useState<Entry[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [history, setHistory] = useState<Entry[]>([]);
+  const [projects, setProjects] = useState<Project[]>(() => readCache<Project>('cached_projects'));
+  const [tags, setTags] = useState<Tag[]>(() => readCache<Tag>('cached_tags'));
+  const [goals, setGoals] = useState<Goal[]>([]);
+  const [editor, setEditor] = useState<EditorState>(null);
+  const [menu, setMenu] = useState<{ entry: Entry; x: number; y: number } | null>(null);
+  const [filter, setFilter] = useState<CalendarFilter>(null);
+  const [search, setSearch] = useState('');
+  const [highlightId, setHighlightId] = useState<number | null>(null);
+  const [narrow, setNarrow] = useState(narrowScreen);
+  const dailyGoal = loadPrefs().dailyGoal;
+  const loadId = useRef(0);
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  const setView = (next: CalendarView) => {
+    setViewState(next);
+    localStorage.setItem(VIEW_KEY, next);
+  };
+
   useEffect(() => {
-    if (!token) return;
+    const query = window.matchMedia('(max-width: 767px)');
+    const update = () => setNarrow(query.matches);
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+  // A week of seven columns does not fit a phone.
+  const effectiveView: CalendarView = view === 'week' && narrow ? 'day' : view;
 
-    let cancelled = false;
-    void fetch('/api/projects/userProjects', { headers: { Authorization: `Bearer ${token}` } })
-      .then((res) => (res.ok ? res.json() : []))
-      .then((payload: unknown) => {
-        const list = Array.isArray(payload)
-          ? payload
-          : Array.isArray((payload as { data?: unknown })?.data)
-          ? ((payload as { data: unknown[] }).data)
-          : [];
-        const map: Record<number, string> = {};
-        (list as Array<{ id?: number; color?: string }>).forEach((project) => {
-          if (typeof project?.id === 'number' && typeof project?.color === 'string') {
-            map[project.id] = project.color;
-          }
-        });
-        if (!cancelled) setProjectColors(map);
+  const days = useMemo(() => visibleDays(effectiveView, anchor), [effectiveView, anchor]);
+  const rangeKey = `${days[0].toDateString()}-${days.length}`;
+
+  const fail = useCallback(
+    (error: unknown) =>
+      toast({
+        title: 'That didn’t work',
+        description: error instanceof Error ? error.message : 'Something went wrong. Try again.',
+        variant: 'destructive',
+      }),
+    [toast],
+  );
+
+  // ---------- data ----------
+
+  const load = useCallback(async () => {
+    const id = ++loadId.current;
+    const { from, to } = loadRange(days);
+    try {
+      const list = await fetchEntries(from, to);
+      if (id !== loadId.current) return;
+      setEntries(list);
+      setLoadError(null);
+    } catch (error) {
+      if (id === loadId.current) setLoadError(error instanceof Error ? error.message : 'Your entries could not be loaded.');
+    } finally {
+      if (id === loadId.current) setLoading(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rangeKey]);
+
+  const loadHistory = useCallback(async () => {
+    try {
+      setHistory(await fetchEntries(addDays(startOfDay(new Date()), -30), addDays(startOfDay(new Date()), 1)));
+    } catch {
+      // Suggestions are a nicety; the calendar still works without them.
+    }
+  }, []);
+
+  useEffect(() => {
+    setLoading(true);
+    void load();
+  }, [load]);
+
+  useEffect(() => {
+    void loadHistory();
+    fetchProjects()
+      .then((list) => {
+        setProjects(list);
+        localStorage.setItem('cached_projects', JSON.stringify(list));
       })
       .catch(() => undefined);
+    fetchTags()
+      .then((list) => {
+        setTags(list);
+        localStorage.setItem('cached_tags', JSON.stringify(list));
+      })
+      .catch(() => undefined);
+    fetchGoals()
+      .then(setGoals)
+      .catch(() => undefined);
+  }, [loadHistory]);
 
-    return () => {
-      cancelled = true;
-    };
-  }, [token]);
-
-  const fetchTimeEntriesDirect = useCallback(async (start: Date, end: Date) => {
-    try {
-      if (!token) {
-        toast({
-          title: "Signed out",
-          description: "Please log in to view entries.",
-          variant: "destructive",
-        });
-        return;
-      }
-
-      const res = await fetch(
-        `/api/timers?start=${encodeURIComponent(formatLocalDateTime(start))}&end=${encodeURIComponent(
-          formatLocalDateTime(end)
-        )}`,
-        {
-          headers: { Authorization: `Bearer ${token}` },
-        }
-      );
-
-      if (res.status === 401) {
-        toast({
-          title: "Signed out",
-          description: "Your session has expired. Please log in again.",
-          variant: "destructive",
-        });
-        return [];
-      }
-
-      if (!res.ok) {
-        throw new Error(`HTTP error! status: ${res.status}`);
-      }
-
-      const payload: TimerEntryResponse[] | TimerEntryApiResponse = await res.json();
-      const entries = Array.isArray(payload)
-        ? payload
-        : Array.isArray(payload.data)
-        ? payload.data
-        : [];
-
-      if (!Array.isArray(payload) && payload.success === false) {
-        throw new Error(payload.message || 'Failed to load timer entries');
-      }
-
-      const transformed: CalendarEvent[] = entries.map((entry) => {
-        const startDate = parseDateTimeAsLocal(entry.startTime);
-        const hours = startDate.getHours();
-        const minutes = startDate.getMinutes().toString().padStart(2, "0");
-        const projectId = entry.projectId ?? entry.project?.id ?? null;
-        const detail = entry.timeEntryDetail ?? entry.detail ?? null;
-        // Use canonical start time for placement so stale saved pixel offsets
-        // from prior viewport sizes do not shift entries to the wrong weekday column.
-        const position = calculatePosition(entry.startTime);
-
-        return {
-          id: entry.id,
-          time: `${hours % 12 || 12}:${minutes}`,
-          period: hours >= 12 ? "PM" : "AM",
-          title: entry.description || "Untitled",
-          startTime: entry.startTime,
-          color:
-            (projectId !== null && projectId !== undefined ? projectColors[projectId] : undefined)
-            ?? getColorForProject(projectId),
-          position,
-          width: "143px",
-          height: `${Math.max(30, (entry.duration / 3600) * 60)}px`,
-          hasVideo: false,
-          durationSeconds: entry.duration,
-          projectId,
-          tagIds: entry.tagIds ?? [],
-          billable: entry.billable ?? false,
-          linkedGoal: entry.linkedGoal ?? detail?.linkedGoal ?? null,
-          focusScore: entry.focusScore ?? detail?.focusScore ?? null,
-          energyScore: entry.energyScore ?? detail?.energyScore ?? null,
-          blockers: entry.blockers ?? detail?.blockers ?? null,
-          contextNotes: entry.contextNotes ?? detail?.contextNotes ?? null,
-          aiDetail: entry.aiDetail ?? detail?.aiDetail ?? null,
-        };
-      });
-      setCalendarEvents(transformed);
-      return transformed;
-    } catch (error) {
-      console.error("Error fetching time entries:", error);
-      toast({
-        title: "Error",
-        description: "Failed to load time entries. Please try again later.",
-        variant: "destructive",
-      });
-      return [];
-    }
-  }, [toast, token, projectColors]);
-
-  const fetchData = useCallback(async (range?: CalendarRange) => {
-    if (!isAuthenticated) {
-      return;
-    }
-
-    if (range) {
-      await fetchTimeEntriesDirect(range.start, range.end);
-      return;
-    }
-
-    const start = new Date();
-    start.setDate(1);
-    start.setHours(0, 0, 0, 0);
-
-    const end = new Date(start);
-    end.setMonth(start.getMonth() + 1, 0);
-    end.setHours(23, 59, 59, 999);
-
-    await fetchTimeEntriesDirect(start, end);
-  }, [fetchTimeEntriesDirect, isAuthenticated]);
-
+  // A timer started or stopped elsewhere is a new entry here; so is anything done in another tab.
   useEffect(() => {
-    void fetchData();
-  }, [fetchData]);
-
-  // A timer started or stopped from the sidebar or command menu is a new entry here.
-  const timerVersion = useActiveTimer((state) => state.externalVersion);
-  useEffect(() => {
-    if (timerVersion > 0) void fetchData();
+    if (timerVersion > 0) {
+      void load();
+      void loadHistory();
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [timerVersion]);
+  useEffect(() => {
+    const onFocus = () => void load();
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [load]);
 
-  const handleUpdateEventPosition = useCallback(
-    async (eventId: number, newPosition: { top: string; left: string }) => {
-      try {
-        if (!token) {
-          toast({
-            title: "Signed out",
-            description: "Please log in to save position.",
-            variant: "destructive",
-          });
-          return;
-        }
+  const refresh = () => {
+    void load();
+    void loadHistory();
+  };
 
-        const res = await fetch(`/api/timers/${eventId}/position`, {
-          method: "PUT",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({
-            positionTop: newPosition.top,
-            positionLeft: newPosition.left,
-          }),
-        });
+  const flash = (id: number | null) => {
+    if (!id) return;
+    setHighlightId(id);
+    window.setTimeout(() => setHighlightId((current) => (current === id ? null : current)), 2600);
+  };
 
-        if (!res.ok) {
-          throw new Error("Failed to update event position");
-        }
+  // ---------- derived ----------
 
-        setCalendarEvents((prev) =>
-          prev.map((event) =>
-            event.id === eventId ? { ...event, position: newPosition } : event
-          )
-        );
-      } catch (error) {
-        console.error("Error updating event position:", error);
-        toast({
-          title: "Error",
-          description: "Failed to update event position.",
-          variant: "destructive",
-        });
-      }
+  const visibleEntries = useMemo(() => entries.filter((entry) => !isMarker(entry)), [entries]);
+
+  const projectName = useCallback((id: number | null) => projects.find((project) => project.id === id)?.name ?? '', [projects]);
+  const dimmed = useCallback(
+    (entry: Entry) => {
+      if (!matchesFilter(entry, filter)) return true;
+      const text = search.trim().toLowerCase();
+      if (!text) return false;
+      const haystack = [
+        entry.description,
+        projectName(entry.projectId),
+        entry.linkedGoal ?? '',
+        entry.priority ?? '',
+        ...entry.tagIds.map((id) => tags.find((tag) => tag.id === id)?.name ?? ''),
+      ]
+        .join(' ')
+        .toLowerCase();
+      return !text.split(/\s+/).every((word) => haystack.includes(word));
     },
-    [toast, token]
+    [filter, search, projectName, tags],
   );
 
-  const handleDuplicateEvent = useCallback(
-    async (eventId: number) => {
-      const source = calendarEvents.find((event) => event.id === eventId);
-      if (!source) {
-        return;
-      }
+  const lastEnd = useMemo(() => {
+    const ends = [...history, ...entries]
+      .filter((entry) => entry.end && !isMarker(entry) && entry.end.getTime() <= Date.now())
+      .map((entry) => entry.end!.getTime());
+    return ends.length ? new Date(Math.max(...ends)) : null;
+  }, [history, entries]);
 
-      try {
-        if (!token) {
-          toast({
-            title: "Signed out",
-            description: "Please log in to save position.",
-            variant: "destructive",
-          });
-          return;
-        }
+  const minutesByGoal = useMemo(() => {
+    const weekStart = startOfWeek(new Date()).getTime();
+    const map = new Map<string, number>();
+    for (const entry of history) {
+      if (!entry.linkedGoal || entry.start.getTime() < weekStart) continue;
+      const minutes = ((entry.end ?? new Date()).getTime() - entry.start.getTime()) / MINUTE;
+      map.set(entry.linkedGoal, (map.get(entry.linkedGoal) ?? 0) + minutes);
+    }
+    return map;
+  }, [history]);
 
-        const sourceStart = parseDateTimeAsLocal(source.startTime);
-        const durationSeconds = source.durationSeconds ?? Math.max(900, Math.round((Number.parseFloat(source.height) / 60) * 3600));
-        const duplicateStart = new Date(sourceStart);
-        duplicateStart.setDate(duplicateStart.getDate() + 1);
-        const duplicateEnd = new Date(duplicateStart.getTime() + durationSeconds * 1000);
-        const { top: duplicatedTop, left: duplicatedLeft } = calculatePosition(formatLocalDateTime(duplicateStart));
-
-        const response = await fetch("/api/timers/addTimer", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({
-            description: source.title,
-            startTime: formatLocalDateTime(duplicateStart),
-            endTime: formatLocalDateTime(duplicateEnd),
-            category: null,
-            tagIds: source.tagIds ?? [],
-            projectId: source.projectId ?? null,
-            billable: source.billable ?? false,
-            positionTop: duplicatedTop,
-            positionLeft: duplicatedLeft,
-            // Carry over advanced detail fields so the duplicated entry
-            // is a true copy — including these matters because the edit
-            // modal pulls them straight from CalendarEvent and relying on
-            // backend defaults caused them to render blank in earlier flows.
-            linkedGoal: source.linkedGoal ?? null,
-            focusScore: source.focusScore ?? null,
-            energyScore: source.energyScore ?? null,
-            blockers: source.blockers ?? null,
-            contextNotes: source.contextNotes ?? null,
-            aiDetail: source.aiDetail ?? null,
-          }),
-        });
-
-        if (!response.ok) {
-          const errorText = await response.text();
-          throw new Error(errorText || "Failed to duplicate time entry");
-        }
-
-        // Read the response body so we can verify the server-side id of the
-        // new entry. Earlier flow ignored this and relied entirely on a
-        // refetch — when the refetch hit a stale cache or returned before
-        // the new row was visible, the user would click the new card,
-        // initialEntry was null, and the edit modal saved as a brand-new
-        // POST instead of a PUT update. Logging the new id here also makes
-        // the duplicate-edit-save sequence traceable in DevTools.
-        const duplicateBody = await response.json().catch(() => null);
-        const newEntryId =
-          duplicateBody?.data?.id
-          ?? duplicateBody?.id
-          ?? null;
-        if (newEntryId) {
-          console.info("[duplicate] created entry", { sourceId: eventId, newEntryId });
-        } else {
-          console.warn("[duplicate] response missing entry id", duplicateBody);
-        }
-
-        toast({
-          title: "Entry duplicated",
-          description: "A copy was created one day ahead in your timeline.",
-        });
-
-        const rangeStart = new Date(duplicateStart);
-        rangeStart.setDate(duplicateStart.getDate() - duplicateStart.getDay());
-        rangeStart.setHours(0, 0, 0, 0);
-        const rangeEnd = new Date(rangeStart);
-        rangeEnd.setDate(rangeStart.getDate() + 6);
-        rangeEnd.setHours(23, 59, 59, 999);
-
-        await fetchData({ start: rangeStart, end: rangeEnd });
-      } catch (error) {
-        console.error("Error duplicating time entry:", error);
-        toast({
-          title: "Duplicate failed",
-          description: "Unable to duplicate this entry right now.",
-          variant: "destructive",
-        });
-      }
-    },
-    [calendarEvents, fetchData, toast, token]
+  const todaySeconds = useMemo(
+    () =>
+      visibleEntries
+        .filter((entry) => sameDay(entry.start, now))
+        .reduce((sum, entry) => sum + ((entry.end ?? now).getTime() - entry.start.getTime()) / 1000, 0),
+    [visibleEntries, now],
   );
 
-  const handleDeleteEvent = useCallback(
-    async (eventId: number) => {
-      try {
-        if (!token) {
-          toast({
-            title: 'Signed out',
-            description: 'Please log in to delete entries.',
-            variant: 'destructive',
-          });
-          return;
-        }
+  // ---------- actions ----------
 
-        const response = await fetch(`/api/timers/${eventId}`, {
-          method: 'DELETE',
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        });
+  const blankDraft = (start: Date, end: Date): EntryDraft => ({
+    description: '',
+    start,
+    end,
+    projectId: filter?.kind === 'project' ? filter.value : null,
+    tagIds: filter?.kind === 'tag' ? [filter.value] : [],
+    billable: false,
+    notes: '',
+    linkedGoal: filter?.kind === 'goal' ? filter.value : null,
+    priority: filter?.kind === 'priority' ? filter.value : null,
+  });
 
-        const payload = await response.json().catch(() => null);
-        if (!response.ok || payload?.success === false) {
-          throw new Error(payload?.message || 'Failed to delete time entry');
-        }
+  /** A sensible slot on `day`: after the last thing that day, or the last half hour, or 9:00. */
+  const openAddOn = (day: Date) => {
+    const onDay = visibleEntries.filter((entry) => sameDay(entry.start, day) && entry.end);
+    const latest = onDay.reduce<Date | null>((max, entry) => (!max || entry.end! > max ? entry.end! : max), null);
+    let start: Date;
+    if (latest) start = latest;
+    else if (sameDay(day, new Date())) start = new Date(Date.now() - 30 * MINUTE);
+    else start = new Date(day.getFullYear(), day.getMonth(), day.getDate(), 9, 0);
+    start.setSeconds(0, 0);
+    // Today, the gap since the last entry is usually what is being filled in: end it now, not in the future.
+    let end = new Date(start.getTime() + 30 * MINUTE);
+    const nowFloor = new Date();
+    nowFloor.setSeconds(0, 0);
+    if (sameDay(day, nowFloor) && end > nowFloor && nowFloor.getTime() - start.getTime() >= 5 * MINUTE) end = nowFloor;
+    setEditor({ mode: 'add', draft: blankDraft(start, end) });
+  };
 
-        setCalendarEvents((previous) => previous.filter((entry) => entry.id !== eventId));
+  const openAdd = () => openAddOn(days.some((day) => sameDay(day, now)) ? now : days[0]);
+
+  const openEntry = (entry: Entry) => {
+    setMenu(null);
+    if (entry.running) {
+      navigate('/timer');
+      return;
+    }
+    setEditor({ mode: 'edit', id: entry.id, draft: draftFromEntry(entry) });
+  };
+
+  const editing = editor?.mode === 'edit' ? entries.find((entry) => entry.id === editor.id) ?? null : null;
+
+  const onSave = async (draft: EntryDraft) => {
+    try {
+      if (editor?.mode === 'edit') {
+        const entry = entries.find((item) => item.id === editor.id);
+        if (!entry) throw new Error('That entry is gone. It may have been deleted elsewhere.');
+        await updateEntry(entry, draft);
+        toast({ title: 'Saved', description: `“${draft.description}” updated.` });
+        flash(entry.id);
+      } else {
+        const id = await createEntry(draft);
         toast({
-          title: 'Deleted',
-          description: 'Time entry removed successfully.',
+          title: 'Added',
+          description: `“${draft.description}”, ${timeLabel(draft.start.getHours() * 60 + draft.start.getMinutes())} – ${timeLabel(
+            draft.end.getHours() * 60 + draft.end.getMinutes(),
+          )}.`,
         });
-      } catch (error) {
-        console.error('Error deleting time entry:', error);
-        toast({
-          title: 'Delete failed',
-          description: 'Unable to delete this entry right now.',
-          variant: 'destructive',
-        });
+        flash(id);
+        if (!days.some((day) => sameDay(day, draft.start))) setAnchor(startOfDay(draft.start));
       }
-    },
-    [toast, token]
-  );
+      refresh();
+      return true;
+    } catch (error) {
+      fail(error);
+      return false;
+    }
+  };
 
-  const handleContinueEvent = useCallback(
-    async (eventId: number) => {
-      try {
-        if (!token) {
-          toast({
-            title: 'Signed out',
-            description: 'Please log in to continue entries.',
-            variant: 'destructive',
-          });
-          return;
-        }
+  const onChangeTime = async (entry: Entry, start: Date, end: Date) => {
+    const before = draftFromEntry(entry);
+    setEntries((list) => list.map((item) => (item.id === entry.id ? { ...item, start, end } : item)));
+    try {
+      await updateEntry(entry, { ...before, start, end });
+      const moved = start.getTime() !== entry.start.getTime();
+      toast({
+        title: moved ? `Moved “${entry.description}”` : `Now ${compactDuration((end.getTime() - start.getTime()) / 1000)}`,
+        description: `${start.toLocaleDateString(undefined, { weekday: 'short' })} ${timeLabel(
+          start.getHours() * 60 + start.getMinutes(),
+        )} – ${timeLabel(end.getHours() * 60 + end.getMinutes())}`,
+        duration: 8000,
+        action: (
+          <ToastAction
+            altText="Undo the change"
+            onClick={async () => {
+              try {
+                await updateEntry({ ...entry, start, end }, before);
+                void load();
+              } catch (error) {
+                fail(error);
+              }
+            }}
+          >
+            Undo
+          </ToastAction>
+        ),
+      });
+      void load();
+    } catch (error) {
+      void load();
+      fail(error);
+    }
+  };
 
-        const response = await fetch(`/api/timers/${eventId}/continue`, {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        });
+  /** A copy that starts the moment the original ends, so it lands somewhere you can see it. */
+  const onDuplicate = async (entry: Entry) => {
+    setMenu(null);
+    setEditor(null);
+    if (!entry.end) return;
+    const length = entry.end.getTime() - entry.start.getTime();
+    const start = new Date(entry.end);
+    const end = new Date(start.getTime() + length);
+    try {
+      const id = await createEntry({ ...draftFromEntry(entry), start, end }, entry.raw);
+      flash(id);
+      if (!days.some((day) => sameDay(day, start))) setAnchor(startOfDay(start));
+      toast({
+        title: `Duplicated “${entry.description}”`,
+        description: `Placed right after it, ${timeLabel(start.getHours() * 60 + start.getMinutes())} – ${timeLabel(
+          end.getHours() * 60 + end.getMinutes(),
+        )}. Drag it wherever it belongs.`,
+        duration: 8000,
+        action: id ? (
+          <ToastAction
+            altText="Undo the duplicate"
+            onClick={async () => {
+              try {
+                await deleteEntry(id);
+                refresh();
+              } catch (error) {
+                fail(error);
+              }
+            }}
+          >
+            Undo
+          </ToastAction>
+        ) : undefined,
+      });
+      refresh();
+    } catch (error) {
+      fail(error);
+    }
+  };
 
-        const payload = (await response.json().catch(() => null)) as
-          | {
-              success?: boolean;
-              message?: string;
-              errors?: {
-                code?: string;
-                message?: string;
-              };
-            }
-          | null;
+  const onDelete = async (entry: Entry) => {
+    setMenu(null);
+    setEditor((state) => (state?.mode === 'edit' && state.id === entry.id ? null : state));
+    setEntries((list) => list.filter((item) => item.id !== entry.id));
+    try {
+      await deleteEntry(entry.id);
+      toast({
+        title: `Deleted “${entry.description}”`,
+        duration: 8000,
+        action: (
+          <ToastAction
+            altText="Undo the delete"
+            onClick={async () => {
+              try {
+                const id = await createEntry(draftFromEntry(entry), entry.raw);
+                flash(id);
+                refresh();
+              } catch (error) {
+                fail(error);
+              }
+            }}
+          >
+            Undo
+          </ToastAction>
+        ),
+      });
+      void loadHistory();
+    } catch (error) {
+      void load();
+      fail(error);
+    }
+  };
 
-        const errorCode = payload?.errors?.code;
-        const backendMessage = payload?.errors?.message || payload?.message;
+  const onContinue = async (entry: Entry) => {
+    setMenu(null);
+    setEditor(null);
+    const result = await switchTimer(entry.description, {
+      projectId: entry.projectId,
+      tagIds: entry.tagIds,
+      billable: entry.billable,
+    });
+    if (!result.ok) {
+      fail(new Error(result.message));
+      return;
+    }
+    toast({
+      title: `Now tracking “${entry.description}”`,
+      description: result.switched ? `Stopped “${result.switched}”.` : 'The timer is running.',
+    });
+    if (!days.some((day) => sameDay(day, new Date()))) setAnchor(startOfDay(new Date()));
+  };
 
-        if (!response.ok || payload?.success === false) {
-          if (response.status === 409 || errorCode === 'TIMER_CONFLICT') {
-            toast({
-              title: 'A timer is already running',
-              description: 'Stop the running timer from the Timer page, then continue this entry.',
-              variant: 'destructive',
-            });
-            return;
-          }
+  const onCreateTag = async (name: string) => {
+    try {
+      const tag = await createTag(name);
+      setTags((list) => {
+        const next = [...list, tag];
+        localStorage.setItem('cached_tags', JSON.stringify(next));
+        return next;
+      });
+      return tag;
+    } catch (error) {
+      fail(error);
+      return null;
+    }
+  };
 
-          if (response.status === 401) {
-            toast({
-              title: 'Signed out',
-              description: 'Please sign in again to continue this entry.',
-              variant: 'destructive',
-            });
-            return;
-          }
+  const onCreateProject = async (name: string) => {
+    try {
+      const project = await createProject(name);
+      setProjects((list) => {
+        const next = [...list, project];
+        localStorage.setItem('cached_projects', JSON.stringify(next));
+        return next;
+      });
+      return project;
+    } catch (error) {
+      fail(error);
+      return null;
+    }
+  };
 
-          throw new Error(backendMessage || 'Failed to continue time entry');
-        }
+  const openDay = (day: Date) => {
+    setAnchor(startOfDay(day));
+    setView('day');
+  };
 
-        toast({
-          title: 'Continued',
-          description: 'A new running timer has started with the same details.',
-        });
+  // ---------- keys ----------
 
-        await fetchData();
-      } catch (error) {
-        console.error('Error continuing time entry:', error);
-        toast({
-          title: 'Continue failed',
-          description: 'Unable to continue this entry right now.',
-          variant: 'destructive',
-        });
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
+      if (isTypingTarget(event.target) || editor || menu) return;
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+      const key = event.key.toLowerCase();
+      if (key === 'a') {
+        event.preventDefault();
+        openAdd();
+      } else if (key === 't') {
+        setAnchor(startOfDay(new Date()));
+      } else if (event.key === 'ArrowLeft') {
+        setAnchor((current) => shiftAnchor(effectiveView, current, -1));
+      } else if (event.key === 'ArrowRight') {
+        setAnchor((current) => shiftAnchor(effectiveView, current, 1));
+      } else if (VIEW_KEYS[key]) {
+        setView(VIEW_KEYS[key]);
+      } else if (key === 's' && !event.shiftKey) {
+        event.preventDefault();
+        searchRef.current?.focus();
       }
-    },
-    [fetchData, toast]
-  );
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  // ---------- menu ----------
+
+  const menuItems: ContextMenuItem[] = menu
+    ? menu.entry.running
+      ? [{ label: 'Open the timer', icon: Timer, onClick: () => navigate('/timer') }]
+      : [
+          { label: 'Edit', icon: Pencil, onClick: () => openEntry(menu.entry) },
+          { label: 'Track again', icon: Play, onClick: () => void onContinue(menu.entry) },
+          { label: 'Duplicate', icon: Copy, onClick: () => void onDuplicate(menu.entry) },
+          { label: 'Delete', icon: Trash2, destructive: true, onClick: () => void onDelete(menu.entry) },
+        ]
+    : [];
+
+  const atToday = showsToday(effectiveView, anchor, now);
+  const filtering = Boolean(filter || search.trim());
+  const matching = filtering ? visibleEntries.filter((entry) => !dimmed(entry)).length : 0;
+
+  const viewBody = () => {
+    if (loading && entries.length === 0) {
+      return (
+        <div className="space-y-2 p-4" aria-busy="true" aria-label="Loading the calendar">
+          {[0, 1, 2, 3, 4].map((row) => (
+            <div key={row} className="h-12 animate-pulse rounded-lg bg-muted" />
+          ))}
+        </div>
+      );
+    }
+    if (effectiveView === 'month') {
+      return (
+        <MonthGrid
+          days={days}
+          month={anchor.getMonth()}
+          entries={visibleEntries}
+          now={now}
+          dailyGoalMinutes={dailyGoal}
+          dimmed={dimmed}
+          onOpenDay={openDay}
+          onAdd={openAddOn}
+          onOpen={openEntry}
+        />
+      );
+    }
+    if (effectiveView === 'list') {
+      return (
+        <AgendaList
+          days={days}
+          entries={visibleEntries}
+          now={now}
+          projects={projects}
+          tags={tags}
+          highlightId={highlightId}
+          dimmed={dimmed}
+          onAdd={openAddOn}
+          onOpen={openEntry}
+          onContinue={(entry) => void onContinue(entry)}
+          onDuplicate={(entry) => void onDuplicate(entry)}
+          onDelete={(entry) => void onDelete(entry)}
+        />
+      );
+    }
+    return (
+      <TimeGrid
+        days={days}
+        entries={visibleEntries}
+        now={now}
+        hourHeight={effectiveView === 'day' ? 64 : 52}
+        dailyGoalMinutes={dailyGoal}
+        highlightId={highlightId}
+        dimmed={dimmed}
+        projects={projects}
+        onCreate={(start, end) => setEditor({ mode: 'add', draft: blankDraft(start, end) })}
+        onOpen={openEntry}
+        onChangeTime={(entry, start, end) => void onChangeTime(entry, start, end)}
+        onContextMenu={(entry, x, y) => setMenu({ entry, x, y })}
+        onOpenDay={effectiveView === 'week' ? openDay : undefined}
+      />
+    );
+  };
 
   return (
-    // On wide screens the page is exactly one window tall and the calendar takes
-    // what the summary leaves, so its grid scrolls by itself and can jump to the
-    // current hour without carrying the summary off the top. Below `lg` the
-    // summary cards stack, which left the calendar a 90px slot, and it switches
-    // to a list that has no grid to scroll. There the page simply scrolls.
-    <div className="flex w-full flex-col gap-4 p-4 lg:h-dvh lg:min-h-[44rem]">
-      {/* The calendar is a record of what happened. This says what it means. */}
+    // On wide screens the page is one window tall and the calendar scrolls by
+    // itself, so it can open on the working hours without carrying the summary away.
+    <div className="flex w-full flex-col gap-4 p-4 lg:h-dvh lg:min-h-[46rem]">
+      <header className="flex shrink-0 flex-wrap items-end justify-between gap-2">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">{greeting(now)}</h1>
+          <p className="text-sm text-muted-foreground">
+            {now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}
+            {todaySeconds > 0 && ` · ${compactDuration(todaySeconds)} tracked today`}
+          </p>
+        </div>
+        <p className="hidden text-xs text-muted-foreground lg:block">
+          Drag on the calendar to add time · drag an entry to move it · <kbd className="font-mono">A</kbd> add ·{' '}
+          <kbd className="font-mono">D W M L</kbd> views
+        </p>
+      </header>
+
       <div className="shrink-0">
-        <TodayBand refreshOn={calendarEvents} />
+        <TodayBand refreshOn={entries} />
       </div>
-      <div className="flex flex-col lg:min-h-0 lg:flex-1">
-      <CalendarSection
-        events={calendarEvents}
-        refreshEvents={fetchData}
-        onUpdateEventPosition={handleUpdateEventPosition}
-        onDuplicateEvent={handleDuplicateEvent}
-        onDeleteEvent={handleDeleteEvent}
-        onContinueEvent={handleContinueEvent}
+
+      <div className="grid gap-4 lg:min-h-0 lg:flex-1 xl:grid-cols-[minmax(0,1fr)_19rem]">
+        <section className="flex h-[78dvh] min-h-[28rem] flex-col overflow-hidden rounded-2xl border border-border bg-card lg:h-auto lg:min-h-0">
+          {/* Toolbar */}
+          <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2.5">
+            <div className="flex items-center">
+              <button
+                type="button"
+                aria-label="Previous"
+                onClick={() => setAnchor((current) => shiftAnchor(effectiveView, current, -1))}
+                className="rounded-l-lg border border-border p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setAnchor(startOfDay(new Date()))}
+                disabled={atToday && effectiveView !== 'month'}
+                className="border-y border-border px-3 py-1 text-sm font-medium text-foreground hover:bg-accent disabled:text-muted-foreground disabled:hover:bg-transparent"
+              >
+                Today
+              </button>
+              <button
+                type="button"
+                aria-label="Next"
+                onClick={() => setAnchor((current) => shiftAnchor(effectiveView, current, 1))}
+                className="rounded-r-lg border border-border p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+            <h2 className="min-w-0 truncate text-base font-semibold text-foreground">{rangeLabel(effectiveView, anchor)}</h2>
+
+            <div className="ml-auto flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                <input
+                  ref={searchRef}
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Escape') {
+                      setSearch('');
+                      event.currentTarget.blur();
+                    }
+                  }}
+                  placeholder="Find entries"
+                  aria-label="Find entries"
+                  className="h-8 w-36 rounded-lg border border-border bg-background pl-8 pr-2 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:w-48 focus:ring-2 focus:ring-ring sm:w-40"
+                />
+              </div>
+              <div className="flex rounded-lg bg-muted p-0.5" role="tablist" aria-label="Calendar view">
+                {(Object.keys(VIEW_LABELS) as CalendarView[])
+                  .filter((option) => !(option === 'week' && narrow))
+                  .map((option) => (
+                    <button
+                      key={option}
+                      type="button"
+                      role="tab"
+                      aria-selected={effectiveView === option}
+                      onClick={() => setView(option)}
+                      title={`${VIEW_LABELS[option]} (${option[0].toUpperCase()})`}
+                      className={cn(
+                        'h-7 rounded-md px-2.5 text-sm font-medium transition-colors',
+                        effectiveView === option ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
+                      )}
+                    >
+                      {VIEW_LABELS[option]}
+                    </button>
+                  ))}
+              </div>
+              <button
+                type="button"
+                onClick={openAdd}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-sm font-semibold text-primary-foreground hover:bg-primary/90"
+              >
+                <Plus className="h-4 w-4" />
+                Add time
+              </button>
+            </div>
+
+            {filtering && (
+              <div className="flex w-full flex-wrap items-center gap-2 text-xs">
+                <span className="text-muted-foreground">
+                  {matching} of {visibleEntries.length} {visibleEntries.length === 1 ? 'entry' : 'entries'} match
+                </span>
+                {filter && (
+                  <button
+                    type="button"
+                    onClick={() => setFilter(null)}
+                    className="inline-flex items-center gap-1 rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 font-medium text-primary"
+                  >
+                    {filter.label}
+                    <X className="h-3 w-3" />
+                  </button>
+                )}
+                {search.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => setSearch('')}
+                    className="inline-flex items-center gap-1 rounded-full border border-border px-2 py-0.5 font-medium text-foreground"
+                  >
+                    “{search.trim()}”
+                    <X className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          {loadError && (
+            <div className="flex items-center gap-3 border-b border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive">
+              {loadError}
+              <button type="button" onClick={() => void load()} className="ml-auto font-medium underline">
+                Try again
+              </button>
+            </div>
+          )}
+
+          <div className="min-h-0 flex-1">{viewBody()}</div>
+        </section>
+
+        <aside className="min-h-0 lg:overflow-y-auto" aria-label="Summary">
+          <PeriodSummary
+            label={
+              effectiveView === 'day'
+                ? sameDay(anchor, now)
+                  ? 'Today'
+                  : anchor.toLocaleDateString(undefined, { weekday: 'long' })
+                : effectiveView === 'month'
+                  ? anchor.toLocaleDateString(undefined, { month: 'long' })
+                  : atToday
+                    ? 'This week'
+                    : 'That week'
+            }
+            days={effectiveView === 'month' ? days.filter((day) => day.getMonth() === anchor.getMonth()) : days}
+            entries={
+              effectiveView === 'month' ? visibleEntries.filter((entry) => entry.start.getMonth() === anchor.getMonth()) : visibleEntries
+            }
+            now={now}
+            dailyGoalMinutes={dailyGoal}
+            projects={projects}
+            tags={tags}
+            goals={goals}
+            filter={filter}
+            onFilter={setFilter}
+          />
+        </aside>
+      </div>
+
+      <EntryDialog
+        state={editor}
+        projects={projects}
+        tags={tags}
+        goals={goals}
+        history={history}
+        minutesByGoal={minutesByGoal}
+        lastEnd={lastEnd}
+        allowFuture
+        onCreateTag={onCreateTag}
+        onCreateProject={onCreateProject}
+        onClose={() => setEditor(null)}
+        onSave={onSave}
+        onDelete={editing ? () => void onDelete(editing) : undefined}
+        onDuplicate={editing ? () => void onDuplicate(editing) : undefined}
+        onContinue={editing ? () => void onContinue(editing) : undefined}
       />
-      </div>
+
+      {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems} onClose={() => setMenu(null)} />}
     </div>
   );
 };

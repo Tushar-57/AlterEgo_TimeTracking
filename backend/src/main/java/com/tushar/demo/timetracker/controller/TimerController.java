@@ -487,6 +487,11 @@ public class TimerController {
                     });
 
             if (body != null) {
+                if (body.containsKey("priority")) {
+                    Object value = body.get("priority");
+                    detail.setPriority(com.tushar.demo.timetracker.service.impl.TimeEntryServiceImpl
+                            .normalizePriority(value == null ? null : String.valueOf(value)));
+                }
                 if (body.containsKey("focusScore")) {
                     detail.setFocusScore(parseScore(body.get("focusScore"), "focusScore"));
                 }
@@ -526,6 +531,7 @@ public class TimerController {
 
             Map<String, Object> response = new LinkedHashMap<>();
             response.put("timeEntryId", entry.getId());
+            response.put("priority", savedDetail.getPriority());
             response.put("focusScore", savedDetail.getFocusScore());
             response.put("energyScore", savedDetail.getEnergyScore());
             response.put("blockers", savedDetail.getBlockers());

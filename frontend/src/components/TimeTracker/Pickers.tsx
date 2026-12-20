@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import * as PopoverPrimitive from '@radix-ui/react-popover';
-import { Check, DollarSign, Folder, Plus, Search, Tag as TagIcon, X } from 'lucide-react';
+import { Check, DollarSign, Flag, Folder, Plus, Search, Tag as TagIcon, Target, X } from 'lucide-react';
 import { cn } from '../../lib/utils';
-import { NO_PROJECT_COLOR, type Project, type Tag } from './timerData';
+import { NO_PROJECT_COLOR, PRIORITY_LEVELS, PRIORITY_STYLE, type Goal, type Priority, type Project, type Tag } from './timerData';
 
 /** The entry dialog asks open pickers to close on Escape, since it has to swallow the key itself. */
 export const CLOSE_PICKERS_EVENT = 'alterego:close-pickers';
@@ -100,11 +100,14 @@ export const ProjectPicker = ({
   disabled,
   className,
   container,
+  onCreate,
 }: {
   container?: HTMLElement | null;
   projects: Project[];
   value: number | null;
   onChange: (projectId: number | null) => void;
+  /** When given, a name that matches nothing can be made into a project on the spot. */
+  onCreate?: (name: string) => Promise<Project | null>;
   /** Icon only until a project is chosen. */
   compact?: boolean;
   disabled?: boolean;
@@ -112,8 +115,18 @@ export const ProjectPicker = ({
 }) => {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
+  const [creating, setCreating] = useState(false);
   useCloseSignal(open, () => setOpen(false));
   const selected = projects.find((project) => project.id === value) ?? null;
+  const typed = query.trim();
+  const exact = projects.some((project) => project.name.toLowerCase() === typed.toLowerCase());
+  const create = async () => {
+    if (!onCreate || !typed || exact || creating) return;
+    setCreating(true);
+    const project = await onCreate(typed);
+    setCreating(false);
+    if (project) pick(project.id);
+  };
   const matches = useMemo(() => {
     const text = query.trim().toLowerCase();
     return text
@@ -156,8 +169,8 @@ export const ProjectPicker = ({
       <SearchField
         value={query}
         onChange={setQuery}
-        placeholder="Find a project"
-        onEnter={() => matches[0] && pick(matches[0].id)}
+        placeholder={onCreate ? 'Find or create a project' : 'Find a project'}
+        onEnter={() => (matches[0] ? pick(matches[0].id) : void create())}
       />
       <div className="max-h-64 overflow-y-auto" role="listbox" aria-label="Projects">
         <button
@@ -186,12 +199,23 @@ export const ProjectPicker = ({
             {value === project.id && <Check className="h-4 w-4 shrink-0 text-primary" />}
           </button>
         ))}
-        {projects.length === 0 && (
+        {onCreate && typed && !exact && (
+          <button
+            type="button"
+            onClick={() => void create()}
+            disabled={creating}
+            className="mt-1 flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm font-medium text-primary hover:bg-accent disabled:opacity-60"
+          >
+            <Plus className="h-4 w-4" />
+            {creating ? 'Creating…' : `Create project “${typed}”`}
+          </button>
+        )}
+        {!typed && projects.length === 0 && (
           <p className="px-2 py-3 text-center text-xs text-muted-foreground">
-            No projects yet. Create one on the Projects page.
+            {onCreate ? 'Type a name to make your first project.' : 'No projects yet. Create one on the Projects page.'}
           </p>
         )}
-        {projects.length > 0 && matches.length === 0 && (
+        {!onCreate && projects.length > 0 && matches.length === 0 && (
           <p className="px-2 py-3 text-center text-xs text-muted-foreground">Nothing called “{query}”.</p>
         )}
       </div>
@@ -355,3 +379,220 @@ export const BillableToggle = ({
     <DollarSign className="h-4 w-4" />
   </button>
 );
+
+// ---------- priority ----------
+
+
+export const PriorityBadge = ({ value, className }: { value: Priority | null | undefined; className?: string }) =>
+  value ? (
+    <span
+      className={cn(
+        'inline-flex items-center gap-1 rounded-full border px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide',
+        PRIORITY_STYLE[value].bg,
+        PRIORITY_STYLE[value].text,
+        className,
+      )}
+    >
+      <Flag className="h-2.5 w-2.5" />
+      {PRIORITY_STYLE[value].label}
+    </span>
+  ) : null;
+
+export const PriorityPicker = ({
+  value,
+  onChange,
+  container,
+  compact = false,
+  className,
+}: {
+  value: Priority | null;
+  onChange: (value: Priority | null) => void;
+  container?: HTMLElement | null;
+  compact?: boolean;
+  className?: string;
+}) => {
+  const [open, setOpen] = useState(false);
+  useCloseSignal(open, () => setOpen(false));
+  const style = value ? PRIORITY_STYLE[value] : null;
+  return (
+    <Popover
+      container={container}
+      open={open}
+      onOpenChange={setOpen}
+      className="w-48 p-1"
+      trigger={
+        <button
+          type="button"
+          aria-label={value ? `Priority: ${style!.label}. Change priority` : 'Set a priority'}
+          className={cn(
+            chipBase,
+            style
+              ? cn(style.bg, style.text, 'hover:brightness-110')
+              : 'border-dashed border-border text-muted-foreground hover:border-solid hover:bg-accent hover:text-foreground',
+            className,
+          )}
+        >
+          <Flag className="h-4 w-4 shrink-0" />
+          {(value || !compact) && <span className="truncate">{style ? style.label : 'Priority'}</span>}
+        </button>
+      }
+    >
+      <div role="listbox" aria-label="Priority">
+        {PRIORITY_LEVELS.map((level, index) => (
+          <button
+            key={level}
+            type="button"
+            role="option"
+            aria-selected={value === level}
+            onClick={() => {
+              onChange(level);
+              setOpen(false);
+            }}
+            className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-accent"
+          >
+            <span className={cn('h-2 w-2 rounded-full', PRIORITY_STYLE[level].dot)} />
+            <span className={cn('flex-1', PRIORITY_STYLE[level].text)}>{PRIORITY_STYLE[level].label}</span>
+            <kbd className="text-[10px] text-muted-foreground">!{index + 1}</kbd>
+            {value === level && <Check className="h-4 w-4 text-primary" />}
+          </button>
+        ))}
+        <button
+          type="button"
+          onClick={() => {
+            onChange(null);
+            setOpen(false);
+          }}
+          className="mt-1 flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm text-muted-foreground hover:bg-accent hover:text-foreground"
+        >
+          <X className="h-3.5 w-3.5" />
+          No priority
+        </button>
+      </div>
+    </Popover>
+  );
+};
+
+// ---------- goals ----------
+
+export const GoalPicker = ({
+  goals,
+  value,
+  onChange,
+  container,
+  compact = false,
+  className,
+  minutesByGoal,
+}: {
+  goals: Goal[];
+  value: string | null;
+  onChange: (goal: string | null, priority?: Priority | null) => void;
+  container?: HTMLElement | null;
+  compact?: boolean;
+  className?: string;
+  /** Time already given to each goal this week, shown beside it. */
+  minutesByGoal?: Map<string, number>;
+}) => {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  useCloseSignal(open, () => setOpen(false));
+  const typed = query.trim();
+  const matches = useMemo(
+    () => (typed ? goals.filter((goal) => `${goal.title} ${goal.category}`.toLowerCase().includes(typed.toLowerCase())) : goals),
+    [goals, typed],
+  );
+  const exact = goals.some((goal) => goal.title.toLowerCase() === typed.toLowerCase());
+  const pickGoal = (goal: string | null, priority?: Priority | null) => {
+    onChange(goal, priority);
+    setOpen(false);
+    setQuery('');
+  };
+
+  return (
+    <Popover
+      container={container}
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setQuery('');
+      }}
+      className="w-80"
+      trigger={
+        <button
+          type="button"
+          aria-label={value ? `Goal: ${value}. Change goal` : 'Link to a goal'}
+          className={cn(
+            chipBase,
+            value
+              ? 'border-success/40 bg-success/10 text-foreground hover:bg-success/20'
+              : 'border-dashed border-border text-muted-foreground hover:border-solid hover:bg-accent hover:text-foreground',
+            className,
+          )}
+        >
+          <Target className={cn('h-4 w-4 shrink-0', value && 'text-success')} />
+          {(value || !compact) && <span className="max-w-[12rem] truncate">{value ?? 'Goal'}</span>}
+        </button>
+      }
+    >
+      <SearchField
+        value={query}
+        onChange={setQuery}
+        placeholder="Find a goal"
+        onEnter={() => (matches[0] ? pickGoal(matches[0].title, matches[0].priority) : typed && pickGoal(typed))}
+      />
+      <div className="max-h-72 overflow-y-auto" role="listbox" aria-label="Goals">
+        {value && (
+          <button
+            type="button"
+            onClick={() => pickGoal(null)}
+            className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm text-muted-foreground hover:bg-accent hover:text-foreground"
+          >
+            <X className="h-3.5 w-3.5" />
+            Unlink goal
+          </button>
+        )}
+        {matches.map((goal) => {
+          const minutes = minutesByGoal?.get(goal.title) ?? 0;
+          return (
+            <button
+              key={goal.title}
+              type="button"
+              role="option"
+              aria-selected={value === goal.title}
+              onClick={() => pickGoal(goal.title, goal.priority)}
+              className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm text-foreground hover:bg-accent"
+            >
+              <Target className={cn('h-3.5 w-3.5 shrink-0', minutes > 0 ? 'text-success' : 'text-muted-foreground')} />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate">{goal.title}</span>
+                {(goal.category || minutesByGoal) && (
+                  <span className="block truncate text-[11px] text-muted-foreground">
+                    {[goal.category, minutesByGoal ? (minutes ? `${Math.round(minutes / 6) / 10}h this week` : 'no time this week') : '']
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </span>
+                )}
+              </span>
+              <PriorityBadge value={goal.priority} />
+              {value === goal.title && <Check className="h-4 w-4 shrink-0 text-primary" />}
+            </button>
+          );
+        })}
+        {typed && !exact && (
+          <button
+            type="button"
+            onClick={() => pickGoal(typed)}
+            className="mt-1 flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm font-medium text-primary hover:bg-accent"
+          >
+            <Plus className="h-4 w-4" />
+            Link to “{typed}”
+          </button>
+        )}
+        {!typed && goals.length === 0 && (
+          <p className="px-2 py-3 text-center text-xs text-muted-foreground">
+            No goals yet. Add them in your profile, or type one here.
+          </p>
+        )}
+      </div>
+    </Popover>
+  );
+};

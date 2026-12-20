@@ -898,6 +898,7 @@ public class AgenticSyncOutboxService {
             }
             TimeEntryDetail detail = detailOpt.get();
             Map<String, Object> snapshot = new LinkedHashMap<>();
+            snapshot.put("priority", detail.getPriority());
             snapshot.put("focusScore", detail.getFocusScore());
             snapshot.put("energyScore", detail.getEnergyScore());
             snapshot.put("blockers", detail.getBlockers());

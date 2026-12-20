@@ -19,11 +19,13 @@ import {
   addDays,
   clearLegacyStorage,
   createEntry,
+  createProject,
   createTag,
   dayKey,
   deleteEntry,
   draftFromEntry,
   fetchEntries,
+  fetchGoals,
   fetchProjects,
   fetchTags,
   isMarker,
@@ -36,6 +38,7 @@ import {
   type Entry,
   type EntryDraft,
   type Gap,
+  type Goal,
   type Project,
   type Tag,
   type TimerPrefs,
@@ -90,6 +93,7 @@ export default function TimeTracker() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [recent, setRecent] = useState<Entry[]>([]);
+  const [goals, setGoals] = useState<Goal[]>([]);
   const [projects, setProjects] = useState<Project[]>(() => readCache<Project>('cached_projects'));
   const [tags, setTags] = useState<Tag[]>(() => readCache<Tag>('cached_tags'));
   const [editor, setEditor] = useState<EditorState>(null);
@@ -122,6 +126,9 @@ export default function TimeTracker() {
         setTags(list);
         localStorage.setItem('cached_tags', JSON.stringify(list));
       })
+      .catch(() => undefined);
+    fetchGoals()
+      .then(setGoals)
       .catch(() => undefined);
   }, []);
 
@@ -342,6 +349,21 @@ export default function TimeTracker() {
         return next;
       });
       return tag;
+    } catch (error) {
+      fail(error);
+      return null;
+    }
+  };
+
+  const onCreateProject = async (name: string) => {
+    try {
+      const project = await createProject(name);
+      setProjects((list) => {
+        const next = [...list, project];
+        localStorage.setItem('cached_projects', JSON.stringify(next));
+        return next;
+      });
+      return project;
     } catch (error) {
       fail(error);
       return null;
@@ -589,12 +611,23 @@ export default function TimeTracker() {
         state={editor}
         projects={projects}
         tags={tags}
+        goals={goals}
+        history={recent}
+        lastEnd={lastEndedAt}
         onCreateTag={onCreateTag}
+        onCreateProject={onCreateProject}
         onClose={() => setEditor(null)}
         onSave={onSaveDialog}
         onDelete={() => {
           const entry = editor?.mode === 'edit' ? entries.find((item) => item.id === editor.id) : null;
           if (entry) void onDelete(entry);
+        }}
+        onContinue={() => {
+          const entry = editor?.mode === 'edit' ? entries.find((item) => item.id === editor.id) : null;
+          if (entry) {
+            setEditor(null);
+            onContinue(entry);
+          }
         }}
       />
     </div>
