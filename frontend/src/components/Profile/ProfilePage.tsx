@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, Clock3, LogOut, RefreshCcw, Save, Sparkles, Target, UserRound } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { authHeaders } from '../../lib/http';
+import { ProfileGoals } from './ProfileGoals';
 import { Button, EmptyState, PageHeader } from '../ui';
 import { useToast } from '../Calendar_updated/components/hooks/use-toast';
 
@@ -476,8 +478,8 @@ const ProfilePage = () => {
     void loadProfile();
   }, [loadProfile]);
 
-  const handleSave = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const handleSave = async (event?: React.FormEvent, goalsOverride?: Goal[]) => {
+    event?.preventDefault();
 
     if (!snapshot || !formState) {
       return;
@@ -493,11 +495,7 @@ const ProfilePage = () => {
       return;
     }
 
-    if (!token) {
-      navigate('/login', { replace: true });
-      return;
-    }
-
+    const goals = goalsOverride ?? snapshot.goals;
     const availability: Availability = {
       workHours: { start: formState.workStart, end: formState.workEnd },
       dndHours: { start: formState.dndStart, end: formState.dndEnd },
@@ -555,14 +553,14 @@ const ProfilePage = () => {
       coachPreferences,
       domainPreferences,
       mentor,
-      goals: snapshot.goals.map((goal) => ({
+      goals: goals.map((goal) => ({
         ...goal,
         smartCriteria: goal.smartCriteria || defaultSmartCriteria(),
       })),
       answers: snapshot.answers,
       schedule: availability,
       planner: {
-        goals: snapshot.goals,
+        goals,
         availability,
         notifications: {
           remindersEnabled: formState.remindersEnabled,
@@ -578,9 +576,10 @@ const ProfilePage = () => {
     try {
       const response = await fetch('/api/onboarding/updateOnboardingData', {
         method: 'PUT',
+        credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
+          ...authHeaders(token),
         },
         body: JSON.stringify(payload),
       });
@@ -591,16 +590,19 @@ const ProfilePage = () => {
 
       setSnapshot(payload);
       setFormState(toFormState(payload));
-      toast({
-        title: 'Profile updated',
-        description: 'Your onboarding preferences were saved successfully.',
-      });
+      toast(
+        goalsOverride
+          ? { title: 'Goals saved', description: 'The Coach and the goal pickers use the new list.' }
+          : { title: 'Profile updated', description: 'Your preferences were saved.' },
+      );
+      return true;
     } catch (error) {
       toast({
         title: 'Save failed',
         description: error instanceof Error ? error.message : 'Unable to save profile updates.',
         variant: 'destructive',
       });
+      return false;
     } finally {
       setSaving(false);
     }
@@ -611,18 +613,12 @@ const ProfilePage = () => {
       return;
     }
 
-    if (!token) {
-      navigate('/login', { replace: true });
-      return;
-    }
-
     setRedoing(true);
     try {
       const response = await fetch('/api/onboarding/redo', {
         method: 'PATCH',
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
+        credentials: 'include',
+        headers: authHeaders(token),
       });
 
       if (!response.ok) {
@@ -756,6 +752,8 @@ const ProfilePage = () => {
             <p className="text-sm text-muted-foreground">Your timezone</p>
           </article>
         </section>
+
+        <ProfileGoals goals={snapshot.goals} saving={saving} onSave={(next) => handleSave(undefined, next)} />
 
         <section className="rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-6">
           <div className="mb-6 flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-center sm:justify-between">

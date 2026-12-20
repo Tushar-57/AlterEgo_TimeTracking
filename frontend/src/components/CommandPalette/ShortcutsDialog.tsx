@@ -60,11 +60,28 @@ export const ShortcutsDialog = () => {
                 <Row label="Back to today" keys={['T']} />
               </Section>
             </div>
-            <Section title="Go to">
-              {DESTINATIONS.filter((destination) => destination.key).map((destination) => (
-                <Row key={destination.to} label={destination.label} keys={['G', destination.key!.toUpperCase()]} />
-              ))}
-            </Section>
+            <div className="space-y-6">
+              <Section title="Go to">
+                {DESTINATIONS.filter((destination) => destination.key).map((destination) => (
+                  <Row key={destination.to} label={destination.label} keys={['G', destination.key!.toUpperCase()]} />
+                ))}
+              </Section>
+              <Section title="On the Dashboard">
+                <Row label="Add time" keys={['A']} />
+                <Row label="Day, week, month, list" keys={['D', 'W', 'M', 'L']} />
+                <Row label="Previous or next" keys={['←', '→']} />
+                <Row label="Back to today" keys={['T']} />
+                <Row label="Find entries" keys={['S']} />
+              </Section>
+              <Section title="While adding time">
+                <Row label="Save" keys={[modKey, '↵']} />
+                <Row label="Save and add the next" keys={['⇧', modKey, '↵']} />
+                <Row label="Project, tag, priority, goal" keys={['@', '#', '!', '+']} />
+              </Section>
+              <Section title="Reports, Clients, Invoices">
+                <Row label="Previous or next period" keys={['←', '→']} />
+              </Section>
+            </div>
           </div>
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>

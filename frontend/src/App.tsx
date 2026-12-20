@@ -1,6 +1,7 @@
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useEffect, useState, useMemo } from 'react';
 import { useBodyScrollLock } from './hooks/useBodyScrollLock';
+import { authHeaders } from './lib/http';
 import { Brain, Clock, LayoutDashboard, ListChecks, Menu, Search } from 'lucide-react';
 import Sidebar from './components/Sidebar';
 import TimeTracker from './components/TimeTracker/TimeTracker';
@@ -18,7 +19,9 @@ import ChatOnboarding from './components/Onboarding/ChatOnboarding';
 import CoachWorkspace from './components/Integration/CoachWorkspace';
 import ProfilePage from './components/Profile/ProfilePage';
 import SettingsPage from './components/Settings/SettingsPage';
-import { ClientsPage, InvoicesPage, ReportsPage } from './components/Workspace/TimePages';
+import { ReportsPage } from './components/Workspace/ReportsPage';
+import { ClientsPage } from './components/Workspace/ClientsPage';
+import { InvoicesPage } from './components/Workspace/InvoicesPage';
 import CheckupPrompt from './components/checkups/CheckupPrompt';
 import { ChatProvider } from './components/AIChat/ChatContext';
 import FullScreenChat from './components/AIChat/FullScreenChat';
@@ -168,7 +171,7 @@ const ProtectedRoutes = () => {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
+          ...authHeaders(token),
         },
         credentials: 'include',
       }).catch(() => {
@@ -180,7 +183,7 @@ const ProtectedRoutes = () => {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
+          ...authHeaders(token),
         },
         credentials: 'include',
       }).catch(() => {

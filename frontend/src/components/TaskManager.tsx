@@ -3,12 +3,14 @@ import {
   CalendarDays,
   Check,
   CheckCircle2,
+  ChevronDown,
   Edit3,
   Flag,
   ListChecks,
   ListTodo,
   Plus,
   Repeat,
+  Search,
   Sparkles,
   Target,
   Trash2,
@@ -521,6 +523,7 @@ const TaskManager = () => {
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [statusFilter, setStatusFilter] = useState<'all' | TaskStatus>('all');
   const [priorityFilter, setPriorityFilter] = useState<'all' | TaskPriority>('all');
+  const [taskSearch, setTaskSearch] = useState('');
   const [draft, setDraft] = useState<DraftTask>(defaultDraft('todo'));
   const [savedDraft, setSavedDraft] = useState<DraftTask>(draft);
   const [availableProjects, setAvailableProjects] = useState<ProjectOption[]>([]);
@@ -661,10 +664,46 @@ const TaskManager = () => {
   }, [allHabitTasks, boardLoad, habitTrendSnapshot, token]);
 
   const filteredTasks = useMemo(() => {
+    const words = taskSearch.trim().toLowerCase().split(/\s+/).filter(Boolean);
     return modeTasks
       .filter((task) => (statusFilter === 'all' ? true : task.status === statusFilter))
-      .filter((task) => (priorityFilter === 'all' ? true : task.priority === priorityFilter));
-  }, [modeTasks, priorityFilter, statusFilter]);
+      .filter((task) => (priorityFilter === 'all' ? true : task.priority === priorityFilter))
+      .filter((task) => {
+        if (words.length === 0) return true;
+        const haystack = [task.title, task.description, ...task.tags].join(' ').toLowerCase();
+        return words.every((word) => haystack.includes(word));
+      });
+  }, [modeTasks, priorityFilter, statusFilter, taskSearch]);
+
+  // Tasks fall into when they are due, so the list reads like a plan. Habits stay as one list.
+  const taskGroups = useMemo(() => {
+    if (activeMode !== 'todo') {
+      return [{ key: 'all', label: '', tone: '', tasks: filteredTasks }];
+    }
+    const today = toDateKey(new Date());
+    const weekAhead = new Date();
+    weekAhead.setDate(weekAhead.getDate() + 7);
+    const weekKey = toDateKey(weekAhead);
+    const buckets: Record<string, Task[]> = { overdue: [], today: [], week: [], later: [], none: [], done: [] };
+    for (const task of filteredTasks) {
+      const due = task.deadline ? task.deadline.slice(0, 10) : '';
+      if (task.status === 'completed') buckets.done.push(task);
+      else if (!due) buckets.none.push(task);
+      else if (due < today) buckets.overdue.push(task);
+      else if (due === today) buckets.today.push(task);
+      else if (due <= weekKey) buckets.week.push(task);
+      else buckets.later.push(task);
+    }
+    return [
+      { key: 'overdue', label: 'Overdue', tone: 'text-destructive', tasks: buckets.overdue },
+      { key: 'today', label: 'Due today', tone: 'text-warning', tasks: buckets.today },
+      { key: 'week', label: 'Next 7 days', tone: 'text-foreground', tasks: buckets.week },
+      { key: 'later', label: 'Later', tone: 'text-foreground', tasks: buckets.later },
+      { key: 'none', label: 'No due date', tone: 'text-muted-foreground', tasks: buckets.none },
+      { key: 'done', label: 'Done', tone: 'text-success', tasks: buckets.done },
+    ].filter((group) => group.tasks.length > 0);
+  }, [activeMode, filteredTasks]);
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({ done: true });
 
   const projectNameById = useMemo(() => {
     return new Map(availableProjects.map((project) => [project.id, project.name]));
@@ -1128,44 +1167,83 @@ const TaskManager = () => {
         <QuickAddBar type={activeMode} />
 
         {modeStats.total > 0 && (
-        <div className="mb-6 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card p-3 shadow-sm sm:gap-4 sm:p-4">
-          <div className="hidden items-center gap-2 text-muted-foreground sm:flex">
-            <ListTodo className="h-4 w-4" />
-            <span className="text-sm font-medium">Filter</span>
-          </div>
-          <select
-            aria-label="Filter by status"
-            value={statusFilter}
-            onChange={(event) => setStatusFilter(event.target.value as 'all' | TaskStatus)}
-            className="min-w-0 flex-1 rounded-lg sm:flex-none border border-input bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {isTaskMode ? (
-              <>
-                <option value="all">All statuses</option>
-                <option value="todo">To do</option>
-                <option value="in-progress">In progress</option>
-                <option value="completed">Done</option>
-              </>
-            ) : (
-              <>
-                <option value="all">All habits</option>
-                <option value="in-progress">Left today</option>
-                <option value="completed">Done today</option>
-              </>
+          <div className="mb-5 flex flex-wrap items-center gap-2">
+            <div className="relative min-w-[10rem] flex-1 sm:max-w-xs">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <input
+                value={taskSearch}
+                onChange={(event) => setTaskSearch(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape') {
+                    setTaskSearch('');
+                    event.currentTarget.blur();
+                  }
+                }}
+                placeholder={isTaskMode ? 'Find a task' : 'Find a habit'}
+                aria-label={isTaskMode ? 'Find a task' : 'Find a habit'}
+                className="h-9 w-full rounded-lg border border-border bg-card pl-9 pr-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-ring"
+              />
+            </div>
+            <div role="group" aria-label="Filter by status" className="inline-flex rounded-lg bg-muted p-0.5">
+              {(isTaskMode
+                ? [
+                    ['all', 'All'],
+                    ['todo', 'To do'],
+                    ['in-progress', 'Doing'],
+                    ['completed', 'Done'],
+                  ]
+                : [
+                    ['all', 'All'],
+                    ['in-progress', 'Left today'],
+                    ['completed', 'Done today'],
+                  ]
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={statusFilter === value}
+                  onClick={() => setStatusFilter(value as 'all' | TaskStatus)}
+                  className={`h-7 rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                    statusFilter === value
+                      ? 'bg-card text-foreground shadow-sm'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div role="group" aria-label="Filter by priority" className="inline-flex rounded-lg bg-muted p-0.5">
+              {(['all', 'high', 'medium', 'low'] as const).map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={priorityFilter === value}
+                  onClick={() => setPriorityFilter(value)}
+                  className={`h-7 rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                    priorityFilter === value
+                      ? 'bg-card text-foreground shadow-sm'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  {value === 'all' ? 'Any priority' : priorityLabels[value]}
+                </button>
+              ))}
+            </div>
+            {(statusFilter !== 'all' || priorityFilter !== 'all' || taskSearch) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setStatusFilter('all');
+                  setPriorityFilter('all');
+                  setTaskSearch('');
+                }}
+                className="text-xs font-medium text-primary hover:underline"
+              >
+                Clear
+              </button>
             )}
-          </select>
-          <select
-            aria-label="Filter by priority"
-            value={priorityFilter}
-            onChange={(event) => setPriorityFilter(event.target.value as 'all' | TaskPriority)}
-            className="min-w-0 flex-1 rounded-lg sm:flex-none border border-input bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <option value="all">All priorities</option>
-            <option value="low">Low</option>
-            <option value="medium">Medium</option>
-            <option value="high">High</option>
-          </select>
-        </div>
+          </div>
         )}
 
         {boardLoad === 'loading' && tasks.length === 0 ? (
@@ -1214,6 +1292,7 @@ const TaskManager = () => {
                 onClick={() => {
                   setStatusFilter('all');
                   setPriorityFilter('all');
+                  setTaskSearch('');
                 }}
                 className="rounded-lg border border-border bg-card px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
@@ -1222,18 +1301,37 @@ const TaskManager = () => {
             }
           />
         ) : (
-          <div className="space-y-3">
-            {filteredTasks.map((task) => {
+          <div className="space-y-6">
+            {taskGroups.map((group) => {
+              const collapsed = Boolean(collapsedGroups[group.key]) && taskGroups.length > 1;
+              return (
+              <section key={group.key} aria-label={group.label || undefined}>
+                {group.label && (
+                  <button
+                    type="button"
+                    onClick={() => setCollapsedGroups((prev) => ({ ...prev, [group.key]: !prev[group.key] }))}
+                    aria-expanded={!collapsed}
+                    className="mb-2 flex w-full items-center gap-2 text-left"
+                  >
+                    <ChevronDown className={`h-4 w-4 text-muted-foreground transition-transform ${collapsed ? '-rotate-90' : ''}`} />
+                    <h2 className={`text-sm font-semibold ${group.tone}`}>{group.label}</h2>
+                    <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">{group.tasks.length}</span>
+                    <span className="h-px flex-1 bg-border" />
+                  </button>
+                )}
+                {!collapsed && (
+                <div className="space-y-2">
+            {group.tasks.map((task) => {
               const taskType = normalizeTaskType(task.type);
               const completedToday = taskType === 'habit' && isCompletedToday(task);
               const isSampleHabit = taskType === 'habit' && task.tags.some((tag) => tag.toLowerCase() === 'sample');
               return (
-                <div key={task.id} className={`rounded-2xl border ${theme.cardBorder} bg-card p-4 shadow-sm transition hover:shadow-md`}>
+                <div key={task.id} className={`rounded-xl border ${theme.cardBorder} bg-card p-3.5 transition hover:shadow-md ${task.status === 'completed' && taskType === 'todo' ? 'opacity-70' : ''}`}>
                   <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <h3
-                          className={`min-w-0 break-words text-lg font-semibold ${
+                          className={`min-w-0 break-words text-base font-semibold ${
                             taskType === 'todo' && task.status === 'completed'
                               ? 'text-muted-foreground line-through'
                               : 'text-foreground'
@@ -1389,6 +1487,11 @@ const TaskManager = () => {
                     </div>
                   </div>
                 </div>
+              );
+            })}
+                </div>
+                )}
+              </section>
               );
             })}
           </div>
