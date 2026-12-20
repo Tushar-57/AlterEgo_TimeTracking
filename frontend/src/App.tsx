@@ -27,6 +27,8 @@ import { ChatProvider } from './components/AIChat/ChatContext';
 import FullScreenChat from './components/AIChat/FullScreenChat';
 import ChatToggleButton from './components/AIChat/ChatToggleButton';
 import { MobileNav } from './components/MobileNav';
+import { SleepPage } from './components/Sleep/SleepPage';
+import { SleepWatcher } from './components/Sleep/SleepWatcher';
 import CommandPalette from './components/CommandPalette/CommandPalette';
 import ShortcutsDialog from './components/CommandPalette/ShortcutsDialog';
 import FocusMode from './components/Focus/FocusMode';
@@ -107,6 +109,7 @@ const PAGE_TITLES: Record<string, string> = {
   '/dashboard': 'Dashboard',
   '/tasks': 'Tasks',
   '/reports': 'Reports',
+  '/sleep': 'Sleep',
   '/projects': 'Projects',
   '/clients': 'Clients',
   '/invoices': 'Invoices',
@@ -260,6 +263,7 @@ const ProtectedRoutes = () => {
             <Route path="/analytics" element={<Navigate to="/coach/analytics" replace />} />
             <Route path="/notifications" element={<Navigate to="/coach/notifications" replace />} />
             <Route path="/reports" element={<ReportsPage />} />
+            <Route path="/sleep" element={<SleepPage />} />
             <Route path="/projects" element={<ProjectPage />} />
             <Route path="/clients" element={<ClientsPage />} />
             <Route path="/invoices" element={<InvoicesPage />} />
@@ -299,6 +303,7 @@ const ProtectedRoutes = () => {
         <FocusMode />
         <DocumentTitle page={pageTitle} />
         <CheckupPrompt />
+        <SleepWatcher />
         <FullScreenChat />
         <ChatToggleButton />
       </div>

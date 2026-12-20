@@ -27,6 +27,7 @@ import {
   type CalendarView,
 } from './Dashboard/calendarModel';
 import { EntryDialog, type EditorState } from './TimeTracker/EntryDialog';
+import { BedtimeNudge } from './Sleep/BedtimeNudge';
 import {
   addDays,
   createEntry,
@@ -631,6 +632,9 @@ export const Dashboard = () => {
             {now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}
             {todaySeconds > 0 && ` · ${compactDuration(todaySeconds)} tracked today`}
           </p>
+          <div className="mt-1.5 empty:hidden">
+            <BedtimeNudge />
+          </div>
         </div>
         <p className="hidden text-xs text-muted-foreground lg:block">
           Drag on the calendar to add time · drag an entry to move it · <kbd className="font-mono">A</kbd> add ·{' '}

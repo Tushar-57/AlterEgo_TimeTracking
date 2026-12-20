@@ -14,6 +14,7 @@ import {
   LayoutDashboard,
   ListChecks,
   LogOut,
+  Moon,
   Search,
   Settings,
   Sparkles,
@@ -169,6 +170,7 @@ const Sidebar = ({ mobileOpen, onMobileClose }: SidebarProps) => {
             <NavItem icon={Timer} label="Timer" to="/timer" onNavigate={onMobileClose} />
             <NavItem icon={LayoutDashboard} label="Dashboard" to="/dashboard" onNavigate={onMobileClose} />
             <NavItem icon={BarChart3} label="Reports" to="/reports" onNavigate={onMobileClose} />
+            <NavItem icon={Moon} label="Sleep" to="/sleep" onNavigate={onMobileClose} />
           </NavGroup>
 
           <NavGroup label="Plan">

@@ -19,6 +19,7 @@ import {
   Sparkles,
   Square,
   Sun,
+  Sunrise,
   Timer,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -37,6 +38,7 @@ import {
 } from '../../store/activeTimer';
 import { QuickTaskChips } from '../QuickTaskChips';
 import { openFocus } from '../Focus/focusStore';
+import { at as clockTime, logMarkerNow, saveSnooze, snoozeFor } from '../Sleep/sleepModel';
 import { celebrate } from '../../lib/celebrate';
 import { loadTaskBoard } from '../../store/taskBoardSync';
 import { buildTask, toDateKey, useTaskStore, type TaskType } from '../../store/taskStore';
@@ -125,6 +127,10 @@ export const CommandPalette = () => {
 
   // Switching mode from inside the menu keeps what was typed.
   const text = query.trim();
+  // Sleep commands crowd the list by day: show them at night, in the morning, or when searched.
+  const hour = new Date().getHours();
+  const showSignOff = Boolean(text) || hour >= 19 || hour < 5;
+  const showWake = Boolean(text) || (hour >= 5 && hour < 12);
   const parsed = useMemo(() => parseQuickTask(text), [text]);
   const today = toDateKey(new Date());
 
@@ -144,6 +150,35 @@ export const CommandPalette = () => {
   };
 
   const go = (to: string) => run(() => navigate(to));
+
+  const signOff = (minutes: number) =>
+    run(async () => {
+      if (minutes > 0) {
+        snoozeFor(minutes);
+        toast({
+          title: `Signing off at ${clockTime(new Date(Date.now() + minutes * 60_000))}`,
+          description: 'Logged for you when the time comes.',
+        });
+        return;
+      }
+      try {
+        saveSnooze(null);
+        await logMarkerNow('Sign-off');
+        toast({ title: `Signed off at ${clockTime(new Date())}`, description: 'Sleep well.' });
+      } catch {
+        toast({ title: 'Couldn’t log the sign-off', variant: 'destructive' });
+      }
+    });
+
+  const wokeUp = () =>
+    run(async () => {
+      try {
+        await logMarkerNow('Wake-up');
+        toast({ title: `Up at ${clockTime(new Date())}`, description: 'Good morning.' });
+      } catch {
+        toast({ title: 'Couldn’t log the wake-up', variant: 'destructive' });
+      }
+    });
 
   const addTask = (type: TaskType) =>
     run(() => {
@@ -366,6 +401,34 @@ export const CommandPalette = () => {
                       New task…
                     </Item>
                   </Command.Group>
+
+                  {(showSignOff || showWake) && (
+                    <Command.Group heading="Sleep" className={groupClass}>
+                      {showSignOff && (
+                        <>
+                          <Item value="sign off now" keywords={['bed sleep night done log off']} icon={Moon} onSelect={() => signOff(0)}>
+                            Sign off for the night
+                          </Item>
+                          {[15, 30].map((minutes) => (
+                            <Item
+                              key={minutes}
+                              value={`sign off in ${minutes} minutes`}
+                              keywords={['snooze bed sleep later']}
+                              icon={Moon}
+                              onSelect={() => signOff(minutes)}
+                            >
+                              Sign off in {minutes} minutes
+                            </Item>
+                          ))}
+                        </>
+                      )}
+                      {showWake && (
+                        <Item value="i'm up wake up" keywords={['morning awake woke']} icon={Sunrise} onSelect={wokeUp}>
+                          I’m up
+                        </Item>
+                      )}
+                    </Command.Group>
+                  )}
 
                   {recentToShow.length > 0 && (
                     <Command.Group heading="Pick up again" className={groupClass}>

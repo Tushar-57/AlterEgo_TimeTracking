@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Check, Moon, Pencil, Play, Sunrise } from 'lucide-react';
+import { Check, Pencil, Play } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { Popover, ProjectDot } from './Pickers';
 import type { Suggestion } from './TrackerBar';
@@ -243,51 +243,6 @@ export const PickUpAgain = ({
           );
         })}
       </ul>
-    </Card>
-  );
-};
-
-/* ------------------------------------------------------------------ */
-
-export const DayMarkers = ({
-  todayEntries,
-  busy,
-  onRecord,
-}: {
-  todayEntries: Entry[];
-  busy: 'Wake-up' | 'Sign-off' | null;
-  onRecord: (kind: 'Wake-up' | 'Sign-off') => void;
-}) => {
-  const wake = todayEntries.find((entry) => entry.description === 'Wake-up');
-  const off = todayEntries.find((entry) => entry.description === 'Sign-off');
-  const button = (kind: 'Wake-up' | 'Sign-off', existing: Entry | undefined) => {
-    const Icon = kind === 'Wake-up' ? Sunrise : Moon;
-    return (
-      <button
-        type="button"
-        onClick={() => onRecord(kind)}
-        disabled={busy !== null}
-        className={cn(
-          'flex flex-1 items-center gap-2 rounded-xl border px-3 py-2.5 text-left transition-colors disabled:opacity-60',
-          existing ? 'border-border bg-muted/50 hover:bg-accent' : 'border-dashed border-border hover:border-solid hover:bg-accent',
-        )}
-      >
-        <Icon className={cn('h-4 w-4 shrink-0', existing ? 'text-primary' : 'text-muted-foreground')} />
-        <span className="min-w-0">
-          <span className="block text-xs font-semibold text-foreground">{kind === 'Wake-up' ? 'Woke up' : 'Signed off'}</span>
-          <span className="block text-[11px] text-muted-foreground">
-            {busy === kind ? 'Saving…' : existing ? `${clock(existing.start)} · tap to update` : 'Tap to log now'}
-          </span>
-        </span>
-      </button>
-    );
-  };
-  return (
-    <Card title="Day markers">
-      <div className="flex gap-2">
-        {button('Wake-up', wake)}
-        {button('Sign-off', off)}
-      </div>
     </Card>
   );
 };

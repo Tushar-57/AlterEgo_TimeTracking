@@ -13,7 +13,8 @@ import { EntryDialog, type EditorState } from './EntryDialog';
 import { EntryList } from './EntryList';
 import { Popover } from './Pickers';
 import { SyncStatusBanner } from './SyncStatusBanner';
-import { DayMarkers, DaySummary, PickUpAgain, ProjectSplit } from './TimerInsights';
+import { DaySummary, PickUpAgain, ProjectSplit } from './TimerInsights';
+import { SleepCard } from '../Sleep/SleepCard';
 import { TrackerBar, type Suggestion, type TrackerBarHandle } from './TrackerBar';
 import {
   addDays,
@@ -97,7 +98,6 @@ export default function TimeTracker() {
   const [projects, setProjects] = useState<Project[]>(() => readCache<Project>('cached_projects'));
   const [tags, setTags] = useState<Tag[]>(() => readCache<Tag>('cached_tags'));
   const [editor, setEditor] = useState<EditorState>(null);
-  const [markerBusy, setMarkerBusy] = useState<'Wake-up' | 'Sign-off' | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const trackerRef = useRef<TrackerBarHandle>(null);
   const loadId = useRef(0);
@@ -201,7 +201,6 @@ export default function TimeTracker() {
     () => liveEntries.filter((entry) => sameDay(entry.start, selectedDay)),
     [liveEntries, selectedDay],
   );
-  const todayEntries = useMemo(() => liveEntries.filter((entry) => sameDay(entry.start, now)), [liveEntries, now]);
   const suggestions = useMemo(() => toSuggestions(recent.length ? recent : liveEntries), [recent, liveEntries]);
   const lastEndedAt = useMemo(() => {
     const ends = recent
@@ -367,30 +366,6 @@ export default function TimeTracker() {
     } catch (error) {
       fail(error);
       return null;
-    }
-  };
-
-  const recordMarker = async (kind: 'Wake-up' | 'Sign-off') => {
-    setMarkerBusy(kind);
-    const at = new Date();
-    const draft: EntryDraft = {
-      ...blankDraft(at, new Date(at.getTime() + 1000)),
-      description: kind,
-      notes: kind === 'Wake-up' ? 'Wake-up logged from the Timer page.' : 'Sign-off logged from the Timer page.',
-    };
-    try {
-      const existing = todayEntries.find((entry) => entry.description === kind);
-      if (existing) await updateEntry(existing, draft);
-      else await createEntry(draft);
-      toast({
-        title: kind === 'Wake-up' ? 'Good morning' : 'Signed off. Well done today',
-        description: `${kind} logged at ${at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`,
-      });
-      void load();
-    } catch (error) {
-      fail(error);
-    } finally {
-      setMarkerBusy(null);
     }
   };
 
@@ -602,7 +577,8 @@ export default function TimeTracker() {
             />
             <PickUpAgain suggestions={suggestions} projects={projects} onStart={(item) => void startFrom(item)} />
             <ProjectSplit entries={dayEntries} now={now} />
-            {isToday && <DayMarkers todayEntries={todayEntries} busy={markerBusy} onRecord={(kind) => void recordMarker(kind)} />}
+            {/* Sign-off / wake-up live in the sleep card, which also plans tonight. */}
+            {isToday && <SleepCard compact />}
           </aside>
         </div>
       </main>
