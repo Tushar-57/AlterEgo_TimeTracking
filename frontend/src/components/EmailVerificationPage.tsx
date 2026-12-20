@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 
 type VerificationResponse = {
   message?: string;
@@ -12,6 +12,9 @@ const isEmailValid = (value: string): boolean => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.te
 export default function EmailVerificationPage() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  // Signup and login pass along the code a local backend returned instead of mailing it.
+  const handedDevCode = (location.state as { devCode?: unknown } | null)?.devCode;
   const initialEmail = useMemo(() => (searchParams.get('email') || '').trim(), [searchParams]);
 
   const [email, setEmail] = useState(initialEmail);
@@ -20,7 +23,9 @@ export default function EmailVerificationPage() {
   const [resending, setResending] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [devCode, setDevCode] = useState<string | null>(null);
+  const [devCode, setDevCode] = useState<string | null>(
+    typeof handedDevCode === 'string' ? handedDevCode : null,
+  );
 
   const requestNewCode = async () => {
     setErrorMessage(null);
@@ -95,29 +100,30 @@ export default function EmailVerificationPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#FFF5E9] p-4 sm:p-6 lg:p-8">
-      <div className="mx-auto w-full max-w-xl overflow-hidden rounded-3xl bg-white p-6 shadow-xl sm:p-8 lg:p-10">
-        <h1 className="text-2xl font-semibold text-[#4A154B] sm:text-3xl">Verify your email</h1>
-        <p className="mt-2 text-sm text-gray-600">
-          Enter the 6-digit OTP sent to your inbox. If you do not see it, please check your spam or junk folder.
+    <div className="min-h-screen bg-auth-surface p-4 sm:p-6 lg:p-8">
+      <div className="mx-auto w-full max-w-xl overflow-hidden rounded-3xl bg-auth-card p-6 shadow-xl sm:p-8 lg:p-10">
+        <h1 className="text-2xl font-semibold text-auth-ink sm:text-3xl">Verify your email</h1>
+        <p className="mt-2 text-sm text-muted-foreground">
+          Enter the 6-digit code we emailed you. Not there? Check spam.
         </p>
 
         {statusMessage && (
-          <div className="mt-5 rounded-lg bg-green-100 px-4 py-3 text-sm text-green-800">
+          <div className="mt-5 rounded-lg bg-success/15 px-4 py-3 text-sm text-success">
             {statusMessage}
           </div>
         )}
 
         {errorMessage && (
-          <div className="mt-5 rounded-lg bg-red-100 px-4 py-3 text-sm text-red-800">
+          <div className="mt-5 rounded-lg bg-destructive/10 px-4 py-3 text-sm text-destructive">
             {errorMessage}
           </div>
         )}
 
         <form className="mt-6 space-y-4" onSubmit={verifyCode}>
           <div>
-            <label className="mb-1 block text-sm font-medium text-gray-700">Email</label>
+            <label htmlFor="verify-email" className="mb-1 block text-sm font-medium text-auth-ink">Email</label>
             <input
+              id="verify-email"
               type="email"
               value={email}
               onChange={(event) => setEmail(event.target.value)}
@@ -125,23 +131,24 @@ export default function EmailVerificationPage() {
               autoCapitalize="none"
               spellCheck={false}
               placeholder="you@example.com"
-              className="block w-full rounded-lg border border-gray-300 px-3 py-2.5 shadow-sm focus:border-[#4A154B] focus:outline-none focus:ring-1 focus:ring-[#4A154B]"
+              className="block w-full rounded-lg border border-auth-ink/25 bg-transparent px-3 py-2.5 text-auth-ink shadow-sm focus:border-auth-ink focus:outline-none focus:ring-1 focus:ring-auth-ink"
             />
           </div>
 
           <div>
-            <label className="mb-1 block text-sm font-medium text-gray-700">6-digit OTP</label>
+            <label htmlFor="verify-code" className="mb-1 block text-sm font-medium text-auth-ink">6-digit code</label>
             <input
+              id="verify-code"
               type="text"
               value={code}
               onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
               inputMode="numeric"
               autoComplete="one-time-code"
               placeholder="123456"
-              className="block w-full rounded-lg border border-gray-300 px-3 py-2.5 shadow-sm focus:border-[#4A154B] focus:outline-none focus:ring-1 focus:ring-[#4A154B]"
+              className="block w-full rounded-lg border border-auth-ink/25 bg-transparent px-3 py-2.5 text-auth-ink shadow-sm focus:border-auth-ink focus:outline-none focus:ring-1 focus:ring-auth-ink"
             />
             {devCode && (
-              <p className="mt-1 text-xs text-amber-700">Development code: {devCode}</p>
+              <p className="mt-1 text-xs text-warning">Development code: {devCode}</p>
             )}
           </div>
 
@@ -149,7 +156,7 @@ export default function EmailVerificationPage() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full rounded-lg bg-[#4A154B] px-4 py-2.5 text-sm font-medium text-white transition hover:bg-[#3D1D38] disabled:cursor-not-allowed disabled:opacity-50"
+              className="w-full rounded-lg bg-auth-ink px-4 py-2.5 text-sm font-medium text-auth-card transition hover:bg-auth-ink-strong disabled:cursor-not-allowed disabled:opacity-50"
             >
               {loading ? 'Verifying...' : 'Verify your email'}
             </button>
@@ -157,16 +164,16 @@ export default function EmailVerificationPage() {
               type="button"
               onClick={requestNewCode}
               disabled={resending}
-              className="w-full rounded-lg border border-[#4A154B] px-4 py-2.5 text-sm font-medium text-[#4A154B] transition hover:bg-[#F9F2FA] disabled:cursor-not-allowed disabled:opacity-50"
+              className="w-full rounded-lg border border-auth-ink px-4 py-2.5 text-sm font-medium text-auth-ink transition hover:bg-auth-ink/5 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {resending ? 'Sending...' : 'Resend OTP'}
+              {resending ? 'Sending…' : 'Send a new code'}
             </button>
           </div>
         </form>
 
-        <div className="mt-6 text-center text-sm text-gray-600">
+        <div className="mt-6 text-center text-sm text-muted-foreground">
           Already verified?{' '}
-          <Link to="/login" className="font-medium text-[#4A154B] hover:text-[#3D1D38]">
+          <Link to="/login" className="font-medium text-auth-ink hover:text-auth-ink-strong">
             Back to login
           </Link>
         </div>

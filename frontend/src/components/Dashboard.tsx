@@ -5,6 +5,7 @@ import { CalendarSection } from "./Calendar_updated/screens/Fantastical/sections
 import { CalendarEvent } from "./Calendar_updated/types";
 import { parseDateTimeAsLocal } from "../utils/utils";
 import { TodayBand } from "./Dashboard/TodayBand";
+import { useActiveTimer } from "../store/activeTimer";
 
 interface TimerEntryResponse {
   id: number;
@@ -238,6 +239,13 @@ export const Dashboard = () => {
   useEffect(() => {
     void fetchData();
   }, [fetchData]);
+
+  // A timer started or stopped from the sidebar or command menu is a new entry here.
+  const timerVersion = useActiveTimer((state) => state.externalVersion);
+  useEffect(() => {
+    if (timerVersion > 0) void fetchData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [timerVersion]);
 
   const handleUpdateEventPosition = useCallback(
     async (eventId: number, newPosition: { top: string; left: string }) => {
@@ -500,19 +508,17 @@ export const Dashboard = () => {
   );
 
   return (
-    // Height is pinned to the viewport rather than inherited. <main> is
-    // flex-1 inside a parent with no bounded height, so it grows to fit its
-    // content instead of scrolling — which means h-full here resolved to the
-    // full height of the calendar, the calendar's own scroll container never
-    // scrolled, and the whole document scrolled instead. Bounding this page
-    // gives the grid its scroller back, so it can jump to the current hour
-    // without carrying the summary off the top of the screen.
-    <div className="flex h-[calc(100dvh-1rem)] min-h-0 w-full flex-col gap-4 overflow-hidden p-4 md:h-dvh">
+    // On wide screens the page is exactly one window tall and the calendar takes
+    // what the summary leaves, so its grid scrolls by itself and can jump to the
+    // current hour without carrying the summary off the top. Below `lg` the
+    // summary cards stack, which left the calendar a 90px slot, and it switches
+    // to a list that has no grid to scroll. There the page simply scrolls.
+    <div className="flex w-full flex-col gap-4 p-4 lg:h-dvh lg:min-h-[44rem]">
       {/* The calendar is a record of what happened. This says what it means. */}
       <div className="shrink-0">
-        <TodayBand />
+        <TodayBand refreshOn={calendarEvents} />
       </div>
-      <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex flex-col lg:min-h-0 lg:flex-1">
       <CalendarSection
         events={calendarEvents}
         refreshEvents={fetchData}

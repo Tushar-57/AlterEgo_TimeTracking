@@ -7,8 +7,12 @@ import { useToast } from './Calendar_updated/components/hooks/use-toast';
 const MAX_FAILED_ATTEMPTS = 5;
 const COOLDOWN_MS = 30_000;
 
+// Mirrors SignupRequest on the server: 12-128 characters with all four kinds.
+const PASSWORD_MAX_LENGTH = 128;
+
 const passwordMeetsPolicy = (value: string): boolean => {
   return value.length >= 12
+    && value.length <= PASSWORD_MAX_LENGTH
     && /[A-Z]/.test(value)
     && /[a-z]/.test(value)
     && /[0-9]/.test(value)
@@ -67,7 +71,9 @@ export default function SignupClassic() {
     if (!nameLooksValid(name)) errors.push('Full name is required and may only contain letters, spaces, apostrophes, periods, and hyphens');
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errors.push('Invalid email format');
     if (!passwordMeetsPolicy(password)) {
-      errors.push('Password must be at least 12 characters and include uppercase, lowercase, number, and special character');
+      errors.push(password.length > PASSWORD_MAX_LENGTH
+        ? `Password must be at most ${PASSWORD_MAX_LENGTH} characters`
+        : 'Password must be at least 12 characters and include uppercase, lowercase, number, and special character');
     }
     if (password !== confirmPassword) errors.push('Passwords do not match');
     if (!agreedToTerms) errors.push('You must agree to the terms and privacy policy');
@@ -92,17 +98,27 @@ export default function SignupClassic() {
 
     setLoading(true);
     try {
-      await authSignup({ name, email, password });
+      const normalizedEmail = email.trim().toLowerCase();
+      // Send the name as it was validated: trimmed. The server rejects a leading space.
+      const response: { devCode?: string } | null = await authSignup({
+        name: name.trim(),
+        email: normalizedEmail,
+        password,
+      });
       setSuccess(true);
       setFailedAttempts(0);
       setCooldownUntil(null);
       toast({
         title: 'Success',
-        description: 'Account created. Verify your email using the OTP we sent (check spam/junk too).',
+        description: 'Account created. Enter the code we emailed you (check spam too).',
       });
-      const normalizedEmail = email.trim().toLowerCase();
+      // Local builds return the code instead of mailing it; hand it to the verify page.
+      const devCode = typeof response?.devCode === 'string' ? response.devCode : undefined;
       setTimeout(
-        () => navigate(`/verify-email?email=${encodeURIComponent(normalizedEmail)}`, { replace: true }),
+        () => navigate(`/verify-email?email=${encodeURIComponent(normalizedEmail)}`, {
+          replace: true,
+          state: devCode ? { devCode } : undefined,
+        }),
         900,
       );
     } catch (err: unknown) {
@@ -125,10 +141,6 @@ export default function SignupClassic() {
     } finally {
       setLoading(false);
     }
-  };
-
-  const handleGoogleSignup = () => {
-    window.location.href = '/oauth2/authorization/google';
   };
 
   return (
@@ -175,46 +187,31 @@ export default function SignupClassic() {
               <p className="text-auth-ink/80 mt-2 text-sm">Takes a minute.</p>
             </div>
 
-            <button
-              onClick={handleGoogleSignup}
-              className="w-full flex items-center justify-center gap-2 border border-auth-ink/25 rounded-lg px-4 py-2.5 mb-6 hover:bg-auth-surface/60 transition-colors"
-            >
-              <img src="https://www.google.com/favicon.ico" alt="Google" className="w-5 h-5" />
-              <span className="text-auth-ink">Continue with Google</span>
-            </button>
-
-            <div className="relative my-6">
-              <div className="absolute inset-0 flex items-center">
-                <div className="w-full border-t border-auth-ink/15"></div>
-              </div>
-              <div className="relative flex justify-center text-sm">
-                <span className="px-2 bg-auth-card text-auth-ink/60">or Sign up with Email</span>
-              </div>
-            </div>
-
             <form onSubmit={handleSubmit} className="space-y-5">
               <div>
-                <label className="block text-sm font-medium text-auth-ink mb-1">Full name</label>
+                <label htmlFor="signup-full-name" className="block text-sm font-medium text-auth-ink mb-1">Full name</label>
                 <input
+                  id="signup-full-name"
                   type="text"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   autoComplete="name"
-                  className="block w-full px-3 py-2.5 border border-auth-ink/25 rounded-lg shadow-sm focus:outline-none focus:ring-1 focus:ring-auth-ink focus:border-auth-ink"
+                  className="block w-full bg-transparent text-auth-ink placeholder:text-auth-ink/45 px-3 py-2.5 border border-auth-ink/25 rounded-lg shadow-sm focus:outline-none focus:ring-1 focus:ring-auth-ink focus:border-auth-ink"
                   placeholder="John Doe"
                 />
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-auth-ink mb-1">Email</label>
+                <label htmlFor="signup-email" className="block text-sm font-medium text-auth-ink mb-1">Email</label>
                 <input
+                  id="signup-email"
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   autoComplete="email"
                   autoCapitalize="none"
                   spellCheck={false}
-                  className="block w-full px-3 py-2.5 border border-auth-ink/25 rounded-lg shadow-sm focus:outline-none focus:ring-1 focus:ring-auth-ink focus:border-auth-ink"
+                  className="block w-full bg-transparent text-auth-ink placeholder:text-auth-ink/45 px-3 py-2.5 border border-auth-ink/25 rounded-lg shadow-sm focus:outline-none focus:ring-1 focus:ring-auth-ink focus:border-auth-ink"
                   placeholder="your.email@example.com"
                 />
                 {email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && (
@@ -223,13 +220,15 @@ export default function SignupClassic() {
               </div>
 
               <div className="relative">
-                <label className="block text-sm font-medium text-auth-ink mb-1">Password</label>
+                <label htmlFor="signup-password" className="block text-sm font-medium text-auth-ink mb-1">Password</label>
                 <input
+                  id="signup-password"
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   autoComplete="new-password"
-                  className="block w-full px-3 py-2.5 border border-auth-ink/25 rounded-lg shadow-sm focus:outline-none focus:ring-1 focus:ring-auth-ink focus:border-auth-ink"
+                  maxLength={PASSWORD_MAX_LENGTH}
+                  className="block w-full bg-transparent text-auth-ink placeholder:text-auth-ink/45 px-3 py-2.5 border border-auth-ink/25 rounded-lg shadow-sm focus:outline-none focus:ring-1 focus:ring-auth-ink focus:border-auth-ink"
                   placeholder="••••••••"
                 />
                 <div className="mt-2 flex gap-1">
@@ -252,13 +251,14 @@ export default function SignupClassic() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-auth-ink mb-1">Confirm password</label>
+                <label htmlFor="signup-confirm-password" className="block text-sm font-medium text-auth-ink mb-1">Confirm password</label>
                 <input
+                  id="signup-confirm-password"
                   type="password"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   autoComplete="new-password"
-                  className="block w-full px-3 py-2.5 border border-auth-ink/25 rounded-lg shadow-sm focus:outline-none focus:ring-1 focus:ring-auth-ink focus:border-auth-ink"
+                  className="block w-full bg-transparent text-auth-ink placeholder:text-auth-ink/45 px-3 py-2.5 border border-auth-ink/25 rounded-lg shadow-sm focus:outline-none focus:ring-1 focus:ring-auth-ink focus:border-auth-ink"
                   placeholder="••••••••"
                 />
                 {confirmPassword && password !== confirmPassword && (
@@ -268,12 +268,13 @@ export default function SignupClassic() {
 
               <div className="flex items-center">
                 <input
+                  id="signup-terms"
                   type="checkbox"
                   className="h-4 w-4 text-auth-ink focus:ring-auth-ink border-auth-ink/25 rounded"
                   checked={agreedToTerms}
                   onChange={(e) => setAgreedToTerms(e.target.checked)}
                 />
-                <label className="ml-2 block text-sm text-auth-ink">
+                <label htmlFor="signup-terms" className="ml-2 block text-sm text-auth-ink">
                   I agree to the{' '}
                   <a href="#" className="text-auth-ink hover:text-auth-ink-strong">
                     Terms of Service
@@ -288,7 +289,7 @@ export default function SignupClassic() {
               <button
                 type="submit"
                 disabled={loading || !isFormValid || inCooldown}
-                className={`w-full flex justify-center py-2.5 px-4 border border-transparent rounded-lg shadow-sm text-sm font-medium text-white bg-auth-ink hover:bg-auth-ink-strong focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-auth-ink disabled:opacity-50 disabled:cursor-not-allowed`}
+                className={`w-full flex justify-center py-2.5 px-4 border border-transparent rounded-lg shadow-sm text-sm font-medium text-auth-card bg-auth-ink hover:bg-auth-ink-strong focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-auth-ink disabled:opacity-50 disabled:cursor-not-allowed`}
               >
                 {loading ? 'Creating Account...' : 'Create account'}
               </button>

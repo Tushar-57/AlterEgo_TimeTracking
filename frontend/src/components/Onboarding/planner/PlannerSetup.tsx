@@ -2,6 +2,7 @@ import React, { useState, ChangeEvent, FormEvent } from 'react';
 import { motion } from 'framer-motion';
 import { Clock, Bell, Calendar } from 'lucide-react';
 import { PlannerData, ChatBubbleProps, Goal, Availability } from '../utils/onboardingUtils';
+import { browserTimeZone } from '../utils/onboardingUtils';
 
 interface PlannerSetupProps {
   handleNext: () => void;
@@ -21,7 +22,7 @@ const StepPlanner: React.FC<PlannerSetupProps> = ({
       workHours: { start: '09:00', end: '17:00' },
       dndHours: { start: '22:00', end: '08:00' },
       checkIn: { preferredTime: '09:00', frequency: 'daily' },
-      timezone: 'America/New_York',
+      timezone: browserTimeZone(),
     }
   );
   const [remindersEnabled, setRemindersEnabled] = useState<boolean>(

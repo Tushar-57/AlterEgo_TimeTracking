@@ -44,6 +44,13 @@ public class ProjectServiceImpl implements ProjectService {
     }
 
     @Override
+    @Transactional
+    public Project ensureDefaultProject(Users user) {
+        return projectRepository.findByNameAndUser("No Project", user)
+                .orElseGet(() -> createDefaultProject(user));
+    }
+
+    @Override
     public List<Project> getUserProjects(Users user) {
         return projectRepository.findByUser(user);
     }
@@ -73,6 +80,12 @@ public class ProjectServiceImpl implements ProjectService {
     public Project updateProject(Long id, ProjectRequest request, Users user) {
         Project project = projectRepository.findByIdAndUser(id, user)
                 .orElseThrow(() -> new ResourceNotFoundException("Project not found"));
+
+        // The default project is what untagged time falls back to. Renaming it
+        // would make ensureDefaultProject create a second one on next login.
+        if (project.isDefault()) {
+            throw new ConflictException("The default project can't be edited");
+        }
 
         // Check if new name conflicts with other projects
         if ("No Project".equalsIgnoreCase(request.name())) {

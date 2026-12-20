@@ -49,10 +49,10 @@ const RoleSelection: React.FC<RoleSelectionProps> = ({ onSelect }) => {
           animate={{ opacity: 1, y: 0 }}
           className="text-center mb-12"
         >
-          <h2 className="text-3xl font-bold text-gray-900 mb-4">
+          <h2 className="text-3xl font-bold text-foreground mb-4">
             What best describes your current focus?
           </h2>
-          <p className="text-gray-600 max-w-2xl mx-auto">
+          <p className="text-muted-foreground max-w-2xl mx-auto">
             It decides which suggestions you get everywhere else.
           </p>
         </motion.div>
@@ -65,7 +65,7 @@ const RoleSelection: React.FC<RoleSelectionProps> = ({ onSelect }) => {
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: index * 0.1 }}
               onClick={() => onSelect(role.id as UserRole)}
-              className="group relative overflow-hidden rounded-2xl bg-white p-8 shadow-lg
+              className="group relative overflow-hidden rounded-2xl bg-card p-8 shadow-lg
                 hover:shadow-xl transition-shadow duration-300"
             >
               <div className="relative z-10">
@@ -74,11 +74,11 @@ const RoleSelection: React.FC<RoleSelectionProps> = ({ onSelect }) => {
                   {role.icon}
                 </div>
                 
-                <h3 className="text-2xl font-bold text-gray-900 mb-3">
+                <h3 className="text-2xl font-bold text-foreground mb-3">
                   {role.title}
                 </h3>
                 
-                <p className="text-gray-600">
+                <p className="text-muted-foreground">
                   {role.description}
                 </p>
               </div>

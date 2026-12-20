@@ -52,6 +52,9 @@
     --destructive-foreground: 0 0% 100%;
     --success: 160 84% 39%;
     --success-foreground: 0 0% 100%;
+    /* Amber, dark enough to read as text on white. */
+    --warning: 32 95% 40%;
+    --warning-foreground: 30 90% 96%;
     --border: 214 32% 91%;
     --input: 214 32% 91%;
     --ring: 243 75% 59%;
@@ -90,10 +93,12 @@
     --muted-foreground: 215 20% 65%;
     --accent: 217 33% 24%;
     --accent-foreground: 210 40% 96%;
-    --destructive: 350 75% 55%;
+    --destructive: 350 85% 62%;
     --destructive-foreground: 0 0% 100%;
     --success: 160 70% 45%;
     --success-foreground: 0 0% 100%;
+    --warning: 38 92% 55%;
+    --warning-foreground: 26 83% 10%;
     --border: 217 33% 24%;
     --input: 217 33% 24%;
     --ring: 239 84% 67%;
@@ -557,4 +562,12 @@ html, body, #root {
 .dark .style-picker-modal {
   background: rgba(15, 23, 42, 0.92);
   box-shadow: 0 10px 34px rgba(2, 6, 23, 0.58);
+}
+/* Untracked stretches on the Timer page's timeline. */
+.timeline-gap {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    hsl(var(--warning) / 0.22) 0 4px,
+    transparent 4px 8px
+  );
 }

@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { UserRole, Answer } from '../utils/onboardingUtils';
-import { BackButton } from '../UI/BackButton';
+import { StepHeader } from '../UI/StepHeader';
 import { BookOpen, Briefcase, DollarSign, Star, Pencil, X, Plus } from 'lucide-react';
 
 interface Priority {
@@ -27,28 +27,28 @@ const roleSpecificPriorities: {
       id: 'study-reminders',
       title: 'Study reminders',
       description: 'Support for study reminders to enhance your learning journey.',
-      color: 'from-blue-400 to-cyan-500',
+      color: 'from-primary to-primary/70',
       icon: <BookOpen className="w-6 h-6" />,
     },
     {
       id: 'assignment-tracking',
       title: 'Assignment tracking',
       description: 'Support for assignment tracking to enhance your learning journey.',
-      color: 'from-blue-400 to-cyan-500',
+      color: 'from-primary to-primary/70',
       icon: <BookOpen className="w-6 h-6" />,
     },
     {
       id: 'test-preparation',
       title: 'Test prep',
       description: 'Support for test preparation to enhance your learning journey.',
-      color: 'from-blue-400 to-cyan-500',
+      color: 'from-primary to-primary/70',
       icon: <BookOpen className="w-6 h-6" />,
     },
     {
       id: 'knowledge-retention',
       title: 'Remembering what you learn',
       description: 'Support for knowledge retention to enhance your learning journey.',
-      color: 'from-blue-400 to-cyan-500',
+      color: 'from-primary to-primary/70',
       icon: <BookOpen className="w-6 h-6" />,
     },
   ],
@@ -244,32 +244,28 @@ const Personalization: React.FC<PersonalizationProps> = ({ userRole, onSelect, o
   return (
     <div className="w-full max-w-4xl mx-auto p-4">
       <div className="relative">
-        <BackButton onClick={onBack} />
-        <motion.div
-          initial={{ opacity: 0, y: -20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="text-center mb-12"
-        >
-          <h2 className="text-3xl font-bold text-gray-900 mb-4">{getHeaderText()}</h2>
-          <p className="text-gray-600 max-w-2xl mx-auto">
-            Select or add priorities where you need support. Choose at least one to continue.
-          </p>
-        </motion.div>
+        <StepHeader
+          title={getHeaderText()}
+          description="Select or add priorities where you need support. Choose at least one to continue."
+          onBack={onBack}
+        />
 
         <div className="mb-8">
-          <div className="flex mb-4 bg-white rounded-2xl shadow-sm border border-gray-100">
+          <div className="flex mb-4 bg-card rounded-2xl shadow-sm border border-border">
             <input
               type="text"
               value={newPriorityText}
               onChange={(e) => setNewPriorityText(e.target.value)}
               onKeyDown={handleKeyDown}
               placeholder="Add a custom priority (e.g., Exam Preparation)"
-              className="flex-1 p-4 rounded-l-2xl focus:outline-none focus:ring-2 focus:ring-blue-300 bg-blue-50"
+              className="flex-1 p-4 rounded-l-2xl focus:outline-none focus:ring-2 focus:ring-ring/40 bg-accent"
             />
             <button
+              type="button"
               onClick={handleAddPriority}
               disabled={!newPriorityText.trim()}
-              className="bg-gradient-to-r from-blue-400 to-cyan-500 text-white px-6 rounded-r-2xl transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center"
+              aria-label="Add priority"
+              className="bg-gradient-to-r from-primary to-primary/70 text-white px-6 rounded-r-2xl transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center"
             >
               <Plus className="h-5 w-5" />
             </button>
@@ -285,10 +281,21 @@ const Personalization: React.FC<PersonalizationProps> = ({ userRole, onSelect, o
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: index * 0.1 }}
                   onClick={() => handleAnswerToggle(priority)}
-                  className={`group relative overflow-hidden rounded-2xl p-6 shadow-sm transition-all duration-300 cursor-pointer ${
+                  onKeyDown={(event) => {
+                    if (event.target !== event.currentTarget) return;
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      handleAnswerToggle(priority);
+                    }
+                  }}
+                  role="checkbox"
+                  aria-checked={isSelected}
+                  aria-label={priority.title}
+                  tabIndex={0}
+                  className={`group relative overflow-hidden rounded-2xl border-2 p-6 shadow-sm transition-all duration-300 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                     isSelected
-                      ? 'bg-gradient-to-br from-violet-50 to-blue-50 border-2 border-violet-400'
-                      : 'bg-white hover:shadow-md'
+                      ? 'bg-primary/10 border-primary'
+                      : 'border-transparent bg-card hover:shadow-md'
                   }`}
                 >
                   <div className="relative z-10">
@@ -297,15 +304,16 @@ const Personalization: React.FC<PersonalizationProps> = ({ userRole, onSelect, o
                     >
                       {priority.icon}
                     </div>
-                    <h3 className="text-xl font-semibold text-gray-900 mb-2">{priority.title}</h3>
-                    <p className="text-gray-600 text-sm">{priority.description}</p>
+                    <h3 className="text-xl font-semibold text-foreground mb-2">{priority.title}</h3>
+                    <p className="text-muted-foreground text-sm">{priority.description}</p>
                     <div className="absolute top-2 right-2 flex gap-2">
                       <button
                         onClick={(e) => {
                           e.stopPropagation();
                           handleEditPriority(priority);
                         }}
-                        className="text-gray-500 hover:text-gray-700"
+                        aria-label={`Edit ${priority.title}`}
+                        className="text-muted-foreground hover:text-foreground"
                       >
                         <Pencil className="w-4 h-4" />
                       </button>
@@ -315,7 +323,8 @@ const Personalization: React.FC<PersonalizationProps> = ({ userRole, onSelect, o
                             e.stopPropagation();
                             handleRemovePriority(priority.id);
                           }}
-                          className="text-red-500 hover:text-red-700"
+                          aria-label={`Remove ${priority.title}`}
+                          className="text-destructive hover:text-destructive/80"
                         >
                           <X className="w-4 h-4" />
                         </button>
@@ -336,7 +345,7 @@ const Personalization: React.FC<PersonalizationProps> = ({ userRole, onSelect, o
             transition={{ delay: 0.5 }}
             onClick={handleSubmit} // Fixed to use handleSubmit
             disabled={selectedAnswers.length === 0}
-            className="mx-auto block bg-gradient-to-r from-violet-500 to-blue-600 text-white px-8 py-3 rounded-full shadow-lg hover:shadow-xl transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="mx-auto block bg-primary text-primary-foreground px-8 py-3 rounded-full shadow-lg hover:shadow-xl transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             Continue
           </motion.button>
@@ -350,40 +359,40 @@ const Personalization: React.FC<PersonalizationProps> = ({ userRole, onSelect, o
               exit={{ opacity: 0, scale: 0.95 }}
               className="fixed inset-0 flex items-center justify-center z-50 bg-black/50"
             >
-              <div className="bg-white rounded-2xl shadow-lg p-8 max-w-md w-full mx-4">
+              <div className="bg-card rounded-2xl shadow-lg p-8 max-w-md w-full mx-4">
                 <div className="flex justify-between items-center mb-6">
-                  <h3 className="text-2xl font-bold text-gray-900">
+                  <h3 className="text-2xl font-bold text-foreground">
                     {priorityForm.isEditing ? 'Edit priority' : 'Add a priority'}
                   </h3>
                   <button
                     onClick={() => setShowPriorityForm(false)}
-                    className="text-gray-600 hover:text-gray-800"
+                    className="text-muted-foreground hover:text-foreground"
                   >
                     <X className="h-6 w-6" />
                   </button>
                 </div>
                 <div className="space-y-4">
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">
-                      Priority Title <span className="text-red-400">*</span>
+                    <label className="block text-sm font-medium text-foreground mb-1">
+                      Priority Title <span className="text-destructive">*</span>
                     </label>
                     <input
                       type="text"
                       value={priorityForm.title}
                       onChange={(e) => setPriorityForm({ ...priorityForm, title: e.target.value })}
                       placeholder="e.g., Exam Preparation"
-                      className="w-full p-3 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-300 bg-blue-50 transition-all duration-200"
+                      className="w-full p-3 border border-border rounded-xl focus:outline-none focus:ring-2 focus:ring-ring/40 bg-accent transition-all duration-200"
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">
-                      Description <span className="text-red-400">*</span>
+                    <label className="block text-sm font-medium text-foreground mb-1">
+                      Description <span className="text-destructive">*</span>
                     </label>
                     <textarea
                       value={priorityForm.description}
                       onChange={(e) => setPriorityForm({ ...priorityForm, description: e.target.value })}
                       placeholder="e.g., Support for exam preparation to enhance your learning journey."
-                      className="w-full p-3 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-300 bg-blue-50 transition-all duration-200"
+                      className="w-full p-3 border border-border rounded-xl focus:outline-none focus:ring-2 focus:ring-ring/40 bg-accent transition-all duration-200"
                       rows={4}
                     />
                   </div>
@@ -391,14 +400,14 @@ const Personalization: React.FC<PersonalizationProps> = ({ userRole, onSelect, o
                 <div className="flex justify-end gap-3 mt-8">
                   <button
                     onClick={() => setShowPriorityForm(false)}
-                    className="px-4 py-2 text-gray-600 hover:text-gray-800 rounded-xl bg-gray-100 hover:bg-gray-200 transition-all duration-300"
+                    className="px-4 py-2 text-muted-foreground hover:text-foreground rounded-xl bg-muted hover:bg-accent transition-all duration-300"
                   >
                     Cancel
                   </button>
                   <button
                     onClick={handleFormSubmit}
                     disabled={!priorityForm.title.trim() || !priorityForm.description.trim()}
-                    className="bg-gradient-to-r from-blue-400 to-cyan-500 text-white px-6 py-2 rounded-xl shadow-md hover:shadow-lg transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="bg-gradient-to-r from-primary to-primary/70 text-white px-6 py-2 rounded-xl shadow-md hover:shadow-lg transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     Save
                   </button>

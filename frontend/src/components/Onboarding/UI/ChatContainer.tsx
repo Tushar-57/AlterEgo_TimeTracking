@@ -19,9 +19,16 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
   children,
 }) => {
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const stepRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    if (isTyping) {
+      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    } else {
+      // A step is showing. Scrolling to the end put its heading off the top of
+      // the screen whenever the step was taller than the window.
+      stepRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
   }, [messages, isTyping]);
 
   return (
@@ -36,7 +43,9 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
         />
       ))}
       {isTyping && <TypingIndicator />}
-      {children}
+      <div ref={stepRef} className="scroll-mt-20">
+        {children}
+      </div>
       <div ref={messagesEndRef} />
     </div>
   );

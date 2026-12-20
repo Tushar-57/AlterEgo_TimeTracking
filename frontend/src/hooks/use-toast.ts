@@ -69,12 +69,13 @@ const addToRemoveQueue = (toastId: string) => {
 
 const dismissTimeouts = new Map<string, ReturnType<typeof setTimeout>>();
 
-const addToDismissQueue = (toastId: string) => {
+/** A toast that asks for a decision (Undo, Stop & save) sets a longer `duration`, and gets it. */
+const addToDismissQueue = (toastId: string, duration?: number) => {
   if (dismissTimeouts.has(toastId)) return;
   const timeout = setTimeout(() => {
     dismissTimeouts.delete(toastId);
     dispatch({ type: 'DISMISS_TOAST', toastId });
-  }, TOAST_DISMISS_AFTER);
+  }, Math.max(TOAST_DISMISS_AFTER, Number.isFinite(duration) ? Number(duration) : 0));
   dismissTimeouts.set(toastId, timeout);
 };
 
@@ -84,7 +85,7 @@ const reducer = (state: State, action: Action): State => {
       // Schedule its own dismissal the moment it appears. Before this the
       // only path to DISMISS_TOAST was the close button, so a toast nobody
       // tapped stayed on screen for good.
-      addToDismissQueue(action.toast.id);
+      addToDismissQueue(action.toast.id, action.toast.duration);
       return {
         ...state,
         toasts: [action.toast, ...state.toasts].slice(0, TOAST_LIMIT),
@@ -196,6 +197,9 @@ function useToast() {
 
   React.useEffect(() => {
     listeners.push(setState);
+    // A toast raised between this hook's first render and now (by a child's
+    // effect, say) changed memoryState with no listener to hear it.
+    setState(memoryState);
     return () => {
       const index = listeners.indexOf(setState);
       if (index > -1) {

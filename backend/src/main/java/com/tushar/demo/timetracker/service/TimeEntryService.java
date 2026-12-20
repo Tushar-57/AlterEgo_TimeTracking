@@ -15,6 +15,7 @@ public interface TimeEntryService {
     void deleteTimeEntry(Long timerId, Users user);
     TimeEntry continueTimeEntry(Long timerId, Users user);
     TimeEntry stopTimer(Long timerId, Users user, LocalDateTime manualEnd);
+    TimeEntry updateActiveTimer(StartTimeEntryRequest request, Users user);
     TimeEntry getActiveTimer(Users user);
     List<TimeEntry> getRecentTimeEntries(Users user, int limit);
     List<TimeEntry> getTimeEntriesBetweenDates(Users user, LocalDateTime start, LocalDateTime end);

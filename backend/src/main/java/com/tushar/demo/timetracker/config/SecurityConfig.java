@@ -83,7 +83,11 @@ public class SecurityConfig {
                     "/api/auth/password-reset/confirm",
                     "/h2-console/**",
                     "/health",
-                    "/api/health"
+                    "/api/health",
+                    // Spring forwards a failed request here to render the
+                    // error. Behind authentication, every server error on a
+                    // signed-in call came back as a 401 instead of a 500.
+                    "/error"
                 ).permitAll()
                 .requestMatchers("/api/auth/logout", "/api/auth/logout-all").authenticated()
                 .requestMatchers("/api/onboarding/**").authenticated()

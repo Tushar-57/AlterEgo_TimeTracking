@@ -5,6 +5,13 @@ export type TaskPriority = 'low' | 'medium' | 'high';
 export type TaskStatus = 'todo' | 'in-progress' | 'completed';
 export type TaskType = 'todo' | 'habit';
 
+/** One small, concrete piece of a task. Small enough to start without thinking. */
+export interface TaskStep {
+  id: string;
+  text: string;
+  done: boolean;
+}
+
 export interface Task {
   id: string;
   type: TaskType;
@@ -25,252 +32,289 @@ export interface Task {
   streakTarget?: number;
   currentStreak: number;
   completedDates: string[];
+  steps?: TaskStep[];
   createdAt: string;
   updatedAt: string;
 }
 
+/** A new task or habit with sensible defaults, ready for addTask. */
+export const buildTask = (type: TaskType, title: string, extra: Partial<Task> = {}): Task => {
+  const now = new Date().toISOString();
+  return {
+    id: crypto.randomUUID(),
+    type,
+    title,
+    description: '',
+    tags: [],
+    priority: 'medium',
+    status: type === 'habit' ? 'in-progress' : 'todo',
+    estimatedDuration: type === 'habit' ? 15 : 30,
+    timeSpent: 0,
+    streakTarget: type === 'habit' ? 7 : undefined,
+    currentStreak: 0,
+    completedDates: [],
+    createdAt: now,
+    updatedAt: now,
+    ...extra,
+  };
+};
+
+/** What still has to reach the server, by task id. */
+export type PendingChange = 'upsert' | 'delete';
+
 interface TaskState {
   tasks: Task[];
-  replaceTasks: (tasks: Task[]) => void;
+  /** Email of the account these tasks belong to. Null only for data saved before this was tracked. */
+  owner: string | null;
+  pending: Record<string, PendingChange>;
+  adoptOwner: (email: string) => void;
+  clearIfSaved: () => void;
+  mergeFromServer: (tasks: Task[]) => void;
+  markSaved: (savedTasks: Task[]) => void;
+  refreshHabits: () => void;
   addTask: (task: Task) => void;
   updateTask: (id: string, updates: Partial<Task>) => void;
   deleteTask: (id: string) => void;
   updateTaskStatus: (id: string, status: TaskStatus) => void;
   toggleTaskCompletion: (id: string, completedAt?: Date) => void;
-  seedSampleHabits: () => void;
+  addStarterHabits: () => void;
 }
 
-const toDateKey = (date: Date) => {
+export const toDateKey = (date: Date) => {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
 };
 
-const normalizeTaskType = (rawType: unknown): TaskType => {
+export const normalizeTaskType = (rawType: unknown): TaskType => {
   const normalized = String(rawType || '').trim().toLowerCase();
   return normalized === 'habit' ? 'habit' : 'todo';
 };
 
-const normalizeTaskStatus = (rawStatus: unknown, type: TaskType): TaskStatus => {
+const normalizeTaskStatus = (rawStatus: unknown): TaskStatus => {
   const normalized = String(rawStatus || '').trim().toLowerCase();
-
-  if (normalized === 'completed') {
-    return 'completed';
-  }
-
-  if (normalized === 'in-progress') {
-    return 'in-progress';
-  }
-
-  if (normalized === 'todo') {
-    return type === 'habit' ? 'in-progress' : 'todo';
-  }
-
-  return type === 'habit' ? 'in-progress' : 'todo';
+  return normalized === 'completed' || normalized === 'in-progress' ? normalized : 'todo';
 };
 
-const calculateCurrentStreak = (completedDates: string[]) => {
-  if (completedDates.length === 0) {
-    return 0;
+/**
+ * Days in a row, ending now. If today is not ticked yet the run still stands and
+ * is counted from yesterday: a streak is broken by a missed day, not by it being
+ * the morning.
+ */
+export const countCurrentRun = (isDone: (dateKey: string) => boolean) => {
+  const cursor = new Date();
+  if (!isDone(toDateKey(cursor))) {
+    cursor.setDate(cursor.getDate() - 1);
   }
 
-  const sorted = Array.from(new Set(completedDates)).sort((left, right) => right.localeCompare(left));
-  const today = new Date();
-  let streak = 0;
-
-  for (let index = 0; index < sorted.length; index += 1) {
-    const expectedDate = new Date(today);
-    expectedDate.setDate(today.getDate() - index);
-
-    if (sorted[index] !== toDateKey(expectedDate)) {
-      break;
-    }
-
-    streak += 1;
+  let run = 0;
+  while (isDone(toDateKey(cursor))) {
+    run += 1;
+    cursor.setDate(cursor.getDate() - 1);
   }
-
-  return streak;
+  return run;
 };
 
-const buildSampleHabit = (overrides: Partial<Task>): Task => {
+/**
+ * A habit's status and streak follow from the days it was ticked. Storing them
+ * separately left yesterday's "completed" standing the next morning.
+ */
+const normalizeTask = (task: Task): Task => {
+  const type = normalizeTaskType(task.type);
+  const completedDates = Array.isArray(task.completedDates)
+    ? task.completedDates.filter((date): date is string => typeof date === 'string')
+    : [];
+  const days = new Set(completedDates);
+  const nowIso = new Date().toISOString();
+
+  return {
+    ...task,
+    type,
+    title: task.title ?? '',
+    description: task.description ?? '',
+    priority: ['low', 'medium', 'high'].includes(task.priority) ? task.priority : 'medium',
+    status:
+      type === 'habit'
+        ? days.has(toDateKey(new Date()))
+          ? 'completed'
+          : 'in-progress'
+        : normalizeTaskStatus(task.status),
+    tags: Array.isArray(task.tags) ? task.tags.filter((tag): tag is string => typeof tag === 'string') : [],
+    estimatedDuration: Number(task.estimatedDuration) || 0,
+    timeSpent: Number(task.timeSpent) || 0,
+    completedDates,
+    steps: Array.isArray(task.steps)
+      ? task.steps
+          .filter((step): step is TaskStep => Boolean(step) && typeof step.text === 'string' && step.text.trim() !== '')
+          .map((step) => ({ id: String(step.id || crypto.randomUUID()), text: step.text, done: Boolean(step.done) }))
+      : [],
+    currentStreak: type === 'habit' ? countCurrentRun((key) => days.has(key)) : 0,
+    createdAt: task.createdAt || nowIso,
+    updatedAt: task.updatedAt || nowIso,
+  };
+};
+
+/** A to-do remembers the day it was finished, however it was marked finished. */
+const withTodoStatus = (task: Task, status: TaskStatus): Task => ({
+  ...task,
+  status,
+  completedDates:
+    status !== 'completed' ? [] : task.status === 'completed' ? task.completedDates : [toDateKey(new Date())],
+});
+
+const buildStarterHabit = (overrides: Pick<Task, 'title' | 'description' | 'estimatedDuration' | 'streakTarget'>): Task => {
   const nowIso = new Date().toISOString();
   return {
     id: crypto.randomUUID(),
-    title: 'Daily focus ritual',
-    description: 'Start with a 10-minute planning pass and define one meaningful win for the day.',
-    tags: ['sample', 'focus'],
+    type: 'habit',
+    tags: [],
     priority: 'medium',
     status: 'in-progress',
-    estimatedDuration: 15,
     timeSpent: 0,
-    followUpDate: undefined,
-    deadline: undefined,
-    noteToAI: 'Nudge me gently if I miss this two days in a row.',
-    streakTarget: 7,
     currentStreak: 0,
     completedDates: [],
     createdAt: nowIso,
     updatedAt: nowIso,
     ...overrides,
-    type: 'habit',
   };
 };
 
+const ownerKey = (email: string) => email.trim().toLowerCase();
+
 export const useTaskStore = create<TaskState>()(
   persist(
-    (set) => ({
-      tasks: [],
-      replaceTasks: (tasks) =>
-        set(() => {
-          const nowIso = new Date().toISOString();
-          const normalizedTasks = (Array.isArray(tasks) ? tasks : []).map((task) => {
-            const normalizedType = normalizeTaskType(task.type);
-            const completedDates = Array.isArray(task.completedDates)
-              ? task.completedDates.filter((date): date is string => typeof date === 'string')
-              : [];
-
-            return {
-              ...task,
-              type: normalizedType,
-              status: normalizeTaskStatus(task.status, normalizedType),
-              tags: Array.isArray(task.tags)
-                ? task.tags.filter((tag): tag is string => typeof tag === 'string')
-                : [],
-              completedDates,
-              currentStreak: normalizedType === 'habit'
-                ? calculateCurrentStreak(completedDates)
-                : 0,
-              createdAt: task.createdAt || nowIso,
-              updatedAt: task.updatedAt || nowIso,
-            };
-          });
-
-          return {
-            tasks: normalizedTasks,
-          };
-        }),
-      addTask: (task) =>
-        set((state) => {
-          const nowIso = new Date().toISOString();
-          const normalizedType = normalizeTaskType(task.type);
-          const nextTask: Task = {
-            ...task,
-            type: normalizedType,
-            status: normalizeTaskStatus(task.status, normalizedType),
-            currentStreak: task.currentStreak ?? 0,
-            completedDates: task.completedDates ?? [],
-            createdAt: task.createdAt || nowIso,
-            updatedAt: nowIso,
-          };
-
-          return {
-            tasks: [...state.tasks, nextTask],
-          };
-        }),
-      updateTask: (id, updates) => set((state) => ({
-        tasks: state.tasks.map((task) =>
-          task.id === id
-            ? (() => {
-                const nextType = normalizeTaskType(updates.type ?? task.type);
-                return {
-                  ...task,
-                  ...updates,
-                  type: nextType,
-                  status: normalizeTaskStatus(updates.status ?? task.status, nextType),
-                  updatedAt: new Date().toISOString(),
-                };
-              })()
-            : {
-                ...task,
-                type: normalizeTaskType(task.type),
-                status: normalizeTaskStatus(task.status, normalizeTaskType(task.type)),
-              }
-        ),
-      })),
-      deleteTask: (id) => set((state) => ({
-        tasks: state.tasks.filter((task) => task.id !== id),
-      })),
-      updateTaskStatus: (id, status) => set((state) => ({
-        tasks: state.tasks.map((task) =>
-          task.id === id
-            ? {
-                ...task,
-                status,
-                updatedAt: new Date().toISOString(),
-              }
-            : task
-        ),
-      })),
-      toggleTaskCompletion: (id, completedAt = new Date()) =>
+    (set) => {
+      /** Change one task, and note that the server does not have the change yet. */
+      const change = (id: string, apply: (task: Task) => Task) =>
         set((state) => ({
-          tasks: state.tasks.map((task) => {
-            if (task.id !== id) {
-              return task;
-            }
+          tasks: state.tasks.map((task) =>
+            task.id === id ? normalizeTask({ ...apply(task), updatedAt: new Date().toISOString() }) : task
+          ),
+          pending: { ...state.pending, [id]: 'upsert' as const },
+        }));
 
-            const nowIso = new Date().toISOString();
+      const append = (tasks: Task[]) =>
+        set((state) => ({
+          tasks: [...state.tasks, ...tasks],
+          pending: {
+            ...state.pending,
+            ...Object.fromEntries(tasks.map((task) => [task.id, 'upsert' as const])),
+          },
+        }));
+
+      return {
+        tasks: [],
+        owner: null,
+        pending: {},
+        adoptOwner: (email) =>
+          set((state) => {
+            const owner = ownerKey(email);
+            if (!owner || state.owner === owner) return state;
+            // Someone else's board on a shared browser. Never show it, never push it.
+            return state.owner === null ? { owner } : { owner, tasks: [], pending: {} };
+          }),
+        clearIfSaved: () =>
+          set((state) => (Object.keys(state.pending).length > 0 ? state : { tasks: [], owner: null })),
+        mergeFromServer: (serverTasks) =>
+          set((state) => {
+            const local = new Map(state.tasks.map((task) => [task.id, task]));
+            const onServer = new Set(serverTasks.map((task) => task.id));
+
+            const merged = serverTasks
+              .filter((task) => state.pending[task.id] !== 'delete')
+              .map((task) => {
+                const mine = state.pending[task.id] === 'upsert' ? local.get(task.id) : undefined;
+                return mine && mine.updatedAt >= (task.updatedAt || '') ? mine : task;
+              });
+            const created = state.tasks.filter(
+              (task) => state.pending[task.id] === 'upsert' && !onServer.has(task.id)
+            );
+
+            return { tasks: [...merged, ...created].map(normalizeTask) };
+          }),
+        // Anything edited while the save was in flight stays pending for the next one.
+        markSaved: (savedTasks) => set((state) => (state.tasks === savedTasks ? { pending: {} } : state)),
+        refreshHabits: () => set((state) => ({ tasks: state.tasks.map(normalizeTask) })),
+        addTask: (task) => append([normalizeTask({ ...task, updatedAt: new Date().toISOString() })]),
+        updateTask: (id, updates) =>
+          change(id, (task) => {
+            const next = { ...task, ...updates };
+            return normalizeTaskType(next.type) === 'todo' && updates.status
+              ? { ...next, completedDates: withTodoStatus(task, updates.status).completedDates }
+              : next;
+          }),
+        deleteTask: (id) =>
+          set((state) => ({
+            tasks: state.tasks.filter((task) => task.id !== id),
+            pending: { ...state.pending, [id]: 'delete' as const },
+          })),
+        updateTaskStatus: (id, status) => change(id, (task) => withTodoStatus(task, status)),
+        toggleTaskCompletion: (id, completedAt = new Date()) =>
+          change(id, (task) => {
+            if (normalizeTaskType(task.type) === 'todo') {
+              return withTodoStatus(task, task.status === 'completed' ? 'todo' : 'completed');
+            }
             const dayKey = toDateKey(completedAt);
-            const normalizedType = normalizeTaskType(task.type);
-
-            if (normalizedType === 'habit') {
-              const alreadyCompletedToday = task.completedDates.includes(dayKey);
-              const nextCompletedDates = alreadyCompletedToday
-                ? task.completedDates.filter((date) => date !== dayKey)
-                : [...task.completedDates, dayKey];
-
-              const includesToday = nextCompletedDates.includes(toDateKey(new Date()));
-
-              return {
-                ...task,
-                completedDates: nextCompletedDates,
-                currentStreak: calculateCurrentStreak(nextCompletedDates),
-                status: includesToday ? 'completed' : 'in-progress',
-                updatedAt: nowIso,
-              };
-            }
-
-            const isCompleted = task.status === 'completed';
             return {
               ...task,
-              status: isCompleted ? 'todo' : 'completed',
-              completedDates: isCompleted ? [] : [dayKey],
-              updatedAt: nowIso,
+              completedDates: task.completedDates.includes(dayKey)
+                ? task.completedDates.filter((date) => date !== dayKey)
+                : [...task.completedDates, dayKey],
             };
           }),
-        })),
-      seedSampleHabits: () =>
-        set((state) => {
-          const existingHabitCount = state.tasks.filter((task) => task.type === 'habit').length;
-          const normalizedHabitCount = state.tasks.filter((task) => normalizeTaskType(task.type) === 'habit').length;
-          if (existingHabitCount > 0 || normalizedHabitCount > 0) {
-            return state;
-          }
-
-          const seededHabits = [
-            buildSampleHabit({
-              title: 'Daily focus ritual',
-              description: 'Start with a 10-minute planning pass and define one meaningful win for the day.',
-              tags: ['sample', 'focus'],
-              estimatedDuration: 15,
+        addStarterHabits: () =>
+          append([
+            buildStarterHabit({
+              title: 'Plan the day',
+              description: 'Ten minutes to pick the one thing that would make today count.',
+              estimatedDuration: 10,
               streakTarget: 7,
             }),
-            buildSampleHabit({
-              title: 'Evening check-in reflection',
-              description: 'Capture one progress note and one blocker before ending your day.',
-              tags: ['sample', 'reflection'],
+            buildStarterHabit({
+              title: 'Evening look back',
+              description: 'Write down one thing that moved and one thing in the way.',
               estimatedDuration: 10,
               streakTarget: 5,
             }),
-          ];
-
-          return {
-            tasks: [...state.tasks, ...seededHabits],
-          };
-        }),
-    }),
+          ]),
+      };
+    },
     {
       name: 'task-storage',
+      partialize: ({ tasks, owner, pending }) => ({ tasks, owner, pending }),
+      merge: (persisted, current) => {
+        const saved = (persisted ?? {}) as Partial<TaskState>;
+        return {
+          ...current,
+          owner: saved.owner ?? null,
+          pending: saved.pending ?? {},
+          tasks: Array.isArray(saved.tasks) ? saved.tasks.map(normalizeTask) : [],
+        };
+      },
     }
   )
 );
+
+/* Steps. Kept as plain helpers over updateTask so they sync like any other edit. */
+
+const editSteps = (taskId: string, edit: (steps: TaskStep[]) => TaskStep[]) => {
+  const state = useTaskStore.getState();
+  const task = state.tasks.find((candidate) => candidate.id === taskId);
+  if (task) state.updateTask(taskId, { steps: edit(task.steps ?? []) });
+};
+
+export const addTaskStep = (taskId: string, text: string) => {
+  const value = text.trim();
+  if (value) editSteps(taskId, (steps) => [...steps, { id: crypto.randomUUID(), text: value, done: false }]);
+};
+
+export const toggleTaskStep = (taskId: string, stepId: string) =>
+  editSteps(taskId, (steps) => steps.map((step) => (step.id === stepId ? { ...step, done: !step.done } : step)));
+
+export const removeTaskStep = (taskId: string, stepId: string) =>
+  editSteps(taskId, (steps) => steps.filter((step) => step.id !== stepId));
+
+/** Today's finished to-dos and ticked habits. */
+export const countWinsToday = (tasks: Task[], today = toDateKey(new Date())) =>
+  tasks.filter((task) => task.completedDates.includes(today)).length;

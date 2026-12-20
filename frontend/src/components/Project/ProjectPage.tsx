@@ -1,23 +1,28 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  BriefcaseBusiness,
   FolderKanban,
-  Palette,
   Pencil,
   Plus,
   Search,
+  Lock,
   Trash2,
   X,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { Button, EmptyState, PageHeader } from '../ui';
+import { toast } from '../../hooks/use-toast';
+import { authHeaders as buildAuthHeaders, readErrorMessage } from '../../lib/http';
 
 type Project = {
   id: number;
   name: string;
   color: string;
   client: string;
+  /** Serialized from Project.isDefault(); the fallback for untagged time. */
+  default?: boolean;
 };
+
+const isDefaultProject = (project: Project) => project.default === true || project.name === 'No Project';
 
 type ProjectFormState = {
   name: string;
@@ -44,13 +49,14 @@ const ProjectPage = () => {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
 
+  const authHeaders = () => buildAuthHeaders(token);
+
   const fetchProjects = async () => {
     setLoading(true);
     try {
       const response = await fetch('/api/projects/userProjects', {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
+        headers: authHeaders(),
+        credentials: 'include',
       });
 
       if (!response.ok) {
@@ -61,6 +67,7 @@ const ProjectPage = () => {
       setProjects(data);
     } catch (error) {
       console.error('Error fetching projects:', error);
+      toast({ variant: 'destructive', title: "Couldn't load your projects", description: 'Refresh the page to try again.' });
     } finally {
       setLoading(false);
     }
@@ -118,10 +125,8 @@ const ProjectPage = () => {
       const isEditing = editingProject !== null;
       const response = await fetch(isEditing ? `/api/projects/${editingProject.id}` : '/api/projects', {
         method: isEditing ? 'PUT' : 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        credentials: 'include',
         body: JSON.stringify({
           name: trimmedName,
           color: formState.color,
@@ -130,7 +135,7 @@ const ProjectPage = () => {
       });
 
       if (!response.ok) {
-        throw new Error('Failed to save project');
+        throw new Error(await readErrorMessage(response, "Couldn't save the project. Try again."));
       }
 
       await fetchProjects();
@@ -138,24 +143,30 @@ const ProjectPage = () => {
       setFormState(initialFormState);
     } catch (error) {
       console.error('Error saving project:', error);
+      toast({
+        variant: 'destructive',
+        title: "Project not saved",
+        description: error instanceof Error ? error.message : "Couldn't save the project. Try again.",
+      });
     } finally {
       setSaving(false);
     }
   };
 
   const deleteProject = async (id: number) => {
-    if (!window.confirm('Delete this project? This cannot be undone.')) {
+    if (!window.confirm('Delete this project? Time already logged to it moves to No Project.')) {
       return;
     }
 
     try {
       const response = await fetch(`/api/projects/${id}`, {
         method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` },
+        headers: authHeaders(),
+        credentials: 'include',
       });
 
       if (!response.ok) {
-        throw new Error('Failed to delete project');
+        throw new Error(await readErrorMessage(response, "Couldn't delete the project. Try again."));
       }
 
       await fetchProjects();
@@ -164,11 +175,13 @@ const ProjectPage = () => {
       }
     } catch (error) {
       console.error('Error deleting project:', error);
+      toast({
+        variant: 'destructive',
+        title: 'Project not deleted',
+        description: error instanceof Error ? error.message : "Couldn't delete the project. Try again.",
+      });
     }
   };
-
-  const totalClients = clientOptions.length;
-  const activeColorCount = new Set(projects.map((project) => project.color || DEFAULT_COLOR)).size;
 
   return (
     <div className="min-h-full bg-background px-4 py-6 sm:px-6 md:px-8">
@@ -176,25 +189,13 @@ const ProjectPage = () => {
         <PageHeader
           icon={FolderKanban}
           title="Projects"
-          description="Manage your projects, color-code focus areas, and keep client work grouped for faster time logging."
+          description={
+            projects.length === 0
+              ? 'Group your time by project and client.'
+              : `${projects.length} project${projects.length === 1 ? '' : 's'} · ${clientOptions.length} client${clientOptions.length === 1 ? '' : 's'}`
+          }
         />
 
-        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {[
-            { icon: FolderKanban, value: projects.length, label: 'Total projects' },
-            { icon: BriefcaseBusiness, value: totalClients, label: 'Client accounts' },
-            { icon: Palette, value: activeColorCount, label: 'Unique color tracks' },
-            { icon: Search, value: filteredProjects.length, label: 'Filtered results' },
-          ].map(({ icon: Icon, value, label }) => (
-            <article key={label} className="rounded-2xl border border-border bg-card p-4 shadow-sm sm:p-5">
-              <div className="mb-3 inline-flex rounded-lg bg-accent p-2 text-accent-foreground">
-                <Icon className="h-4 w-4" />
-              </div>
-              <p className="text-2xl font-semibold text-foreground">{value}</p>
-              <p className="text-sm text-muted-foreground">{label}</p>
-            </article>
-          ))}
-        </section>
 
         <section className="rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-6">
           <div className="mb-5 flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-center sm:justify-between">
@@ -252,7 +253,7 @@ const ProjectPage = () => {
                   type="button"
                   aria-label={`Select color ${color}`}
                   onClick={() => setFormState((prev) => ({ ...prev, color }))}
-                  className={`h-8 w-8 rounded-full border-2 transition ${
+                  className={`h-7 w-7 rounded-full border-2 sm:h-8 sm:w-8 transition ${
                     formState.color.toLowerCase() === color.toLowerCase()
                       ? 'scale-110 border-ring'
                       : 'border-transparent'
@@ -302,8 +303,12 @@ const ProjectPage = () => {
           ) : filteredProjects.length === 0 ? (
             <EmptyState
               icon={FolderKanban}
-              title="No projects match your filters"
-              description="Create one above to get started."
+              title={projects.length === 0 ? 'No projects yet' : 'No projects match'}
+              description={
+                projects.length === 0
+                  ? 'Create one above, then pick it when you start the timer.'
+                  : 'Try a different search or client.'
+              }
             />
           ) : (
             <>
@@ -329,6 +334,15 @@ const ProjectPage = () => {
                           />
                         </td>
                         <td className="px-4 py-3">
+                          {isDefaultProject(project) ? (
+                            <span
+                              className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"
+                              title="Untagged time lands here, so it can't be changed."
+                            >
+                              <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                              Default
+                            </span>
+                          ) : (
                           <div className="flex items-center gap-2">
                             <button
                               type="button"
@@ -347,6 +361,7 @@ const ProjectPage = () => {
                               <Trash2 className="h-4 w-4" />
                             </button>
                           </div>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -367,6 +382,12 @@ const ProjectPage = () => {
                         style={{ backgroundColor: project.color || DEFAULT_COLOR }}
                       />
                     </div>
+                    {isDefaultProject(project) ? (
+                      <p className="mt-3 inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                        <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                        Default. Untagged time lands here.
+                      </p>
+                    ) : (
                     <div className="mt-3 flex gap-2">
                       <button
                         type="button"
@@ -385,6 +406,7 @@ const ProjectPage = () => {
                         Delete
                       </button>
                     </div>
+                    )}
                   </article>
                 ))}
               </div>

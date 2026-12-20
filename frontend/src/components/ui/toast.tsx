@@ -31,8 +31,10 @@ const toastVariants = cva(
   {
     variants: {
       variant: {
-        default: "border bg-background text-foreground dark:bg-gray-800 dark:border-gray-700",
-        destructive: "border-destructive bg-destructive text-destructive-foreground dark:bg-red-900/20 dark:border-red-800 dark:text-red-300",
+        default: "border-border bg-popover text-popover-foreground",
+        // Opaque in both themes: a see-through toast let whatever sat under it
+        // (the Ask button, list rows) show through the message.
+        destructive: "border-destructive bg-destructive text-destructive-foreground",
       },
     },
     defaultVariants: {

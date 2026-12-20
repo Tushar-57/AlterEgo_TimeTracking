@@ -1236,7 +1236,7 @@ export const CalendarSection = ({
   };
 
   return (
-    <section className="flex h-full min-h-0 w-full flex-col gap-3 overflow-hidden p-2 sm:gap-4 sm:p-4">
+    <section className="flex h-full min-h-0 w-full flex-col gap-3 overflow-hidden sm:gap-4">
       <div className="sticky top-0 z-10 rounded-b-lg border-b border-border bg-card/95 px-3 pb-3 pt-3 shadow-sm backdrop-blur sm:px-6 sm:pt-4">
         <div className="relative flex w-full flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex items-center gap-2">

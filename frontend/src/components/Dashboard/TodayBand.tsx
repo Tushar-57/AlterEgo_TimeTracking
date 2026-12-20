@@ -1,7 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Play, Square, Target, Flame, AlertTriangle, ArrowRight } from 'lucide-react';
-import { getStoredAuthToken } from '../../utils/auth';
+import { Play, Timer, Target, Flame, AlertTriangle, ArrowRight } from 'lucide-react';
+import { Skeleton } from '../ui';
+import { useAuth } from '../../context/AuthContext';
+import { authHeaders } from '../../lib/http';
+import { loadTaskBoard, useTaskBoardStatus } from '../../store/taskBoardSync';
+import { useActiveTimer } from '../../store/activeTimer';
+import { toDateKey, useTaskStore } from '../../store/taskStore';
+import { fetchTrackedEntries, type TrackedEntry } from '../Workspace/trackedTime';
 
 /**
  * What the dashboard says before the calendar starts.
@@ -15,31 +21,7 @@ import { getStoredAuthToken } from '../../utils/auth';
  * A calendar is a record. This is the answer.
  */
 
-type Task = {
-  id?: string | number;
-  title?: string;
-  type?: string;
-  status?: string;
-  priority?: string;
-  deadline?: string;
-  currentStreak?: number;
-  completedDates?: string[];
-};
-
 type Goal = { title?: string; priority?: string };
-
-type Entry = {
-  startTime?: string;
-  duration?: number;
-  linkedGoal?: string | null;
-  description?: string;
-  projectId?: number | null;
-};
-
-const dateKey = (value: Date) => {
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`;
-};
 
 /** The user's own ordering. Anything unrecognised sorts last rather than first. */
 const PRIORITY_RANK: Record<string, number> = {
@@ -52,99 +34,102 @@ const PRIORITY_RANK: Record<string, number> = {
 const priorityRank = (value?: string) =>
   PRIORITY_RANK[String(value || '').toLowerCase()] ?? 9;
 
-const formatHours = (minutes: number) => {
-  if (minutes <= 0) return '0h';
+const formatHours = (value: number) => {
+  const minutes = Math.round(value);
   const hours = Math.floor(minutes / 60);
-  const rest = Math.round(minutes % 60);
-  if (hours === 0) return `${rest}m`;
+  const rest = minutes % 60;
+  if (hours === 0) return minutes === 0 ? '0h' : `${rest}m`;
   return rest === 0 ? `${hours}h` : `${hours}h ${rest}m`;
 };
 
-export const TodayBand = () => {
+const startOfToday = () => {
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+};
+
+/** `refreshOn` is whatever the calendar below is showing, so editing an entry updates the totals. */
+export const TodayBand = ({ refreshOn }: { refreshOn?: unknown }) => {
   const navigate = useNavigate();
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [goals, setGoals] = useState<Goal[]>([]);
-  const [entries, setEntries] = useState<Entry[]>([]);
-  const [loaded, setLoaded] = useState(false);
-
-  const load = useCallback(async () => {
-    const token = getStoredAuthToken();
-    const headers: HeadersInit = token ? { Authorization: `Bearer ${token}` } : {};
-    const get = async (url: string) => {
-      try {
-        const response = await fetch(url, { headers, credentials: 'include' });
-        return response.ok ? await response.json() : null;
-      } catch {
-        return null;
-      }
-    };
-
-    const [board, profile, timer] = await Promise.all([
-      get('/api/task-board/state'),
-      get('/api/onboarding/getOnboardingData'),
-      get('/api/timer/entries'),
-    ]);
-
-    setTasks(Array.isArray(board?.tasks) ? board.tasks : []);
-    setGoals(Array.isArray(profile?.goals) ? profile.goals : []);
-    setEntries(Array.isArray(timer?.data) ? timer.data : Array.isArray(timer) ? timer : []);
-    setLoaded(true);
-  }, []);
+  const { token, user } = useAuth();
+  const email = user?.email;
+  const tasks = useTaskStore((state) => state.tasks);
+  const boardLoad = useTaskBoardStatus((state) => state.load);
+  const [goals, setGoals] = useState<Goal[] | null>(null);
+  const [goalsFailed, setGoalsFailed] = useState(false);
+  const [entries, setEntries] = useState<TrackedEntry[] | null>(null);
+  const [entriesFailed, setEntriesFailed] = useState(false);
+  // Starts and stops from the sidebar or command menu change today's total.
+  const timerVersion = useActiveTimer((state) => state.externalVersion);
+  const timerRunning = useActiveTimer((state) => Boolean(state.timer));
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    void loadTaskBoard(email);
+  }, [email]);
 
-  const today = dateKey(new Date());
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/onboarding/getOnboardingData', { headers: authHeaders(token), credentials: 'include' })
+      .then(async (response) => {
+        // 404 is someone who has not answered yet, not a failure.
+        if (response.status === 404) return null;
+        if (!response.ok) throw new Error('load failed');
+        return response.json();
+      })
+      .then((profile) => {
+        if (!cancelled) setGoals(Array.isArray(profile?.goals) ? profile.goals : []);
+      })
+      .catch(() => {
+        if (!cancelled) setGoalsFailed(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
 
-  const habits = useMemo(
-    () => tasks.filter((task) => String(task.type || '').toLowerCase() === 'habit'),
-    [tasks],
-  );
+  useEffect(() => {
+    let cancelled = false;
+    const start = startOfToday();
+    const end = new Date(start);
+    start.setDate(start.getDate() - 6);
+    end.setDate(end.getDate() + 1);
 
-  const habitsDone = useMemo(
-    () =>
-      habits.filter(
-        (habit) =>
-          (habit.completedDates || []).includes(today) ||
-          String(habit.status || '').toLowerCase() === 'completed',
-      ),
-    [habits, today],
-  );
+    fetchTrackedEntries({ start, end }, { headers: authHeaders(token), credentials: 'include' })
+      .then((loaded) => {
+        if (cancelled) return;
+        setEntries(loaded);
+        setEntriesFailed(false);
+      })
+      .catch(() => {
+        if (!cancelled) setEntriesFailed(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, refreshOn, timerVersion]);
 
-  const habitsLeft = habits.filter((habit) => !habitsDone.includes(habit));
+  const today = toDateKey(new Date());
 
-  const openTasks = useMemo(
-    () =>
-      tasks.filter(
-        (task) =>
-          String(task.type || '').toLowerCase() !== 'habit' &&
-          String(task.status || '').toLowerCase() !== 'completed',
-      ),
-    [tasks],
-  );
+  const habits = useMemo(() => tasks.filter((task) => task.type === 'habit'), [tasks]);
+  const habitsLeft = habits.filter((habit) => !habit.completedDates.includes(today));
+  const habitsDoneCount = habits.length - habitsLeft.length;
+  const openTasks = tasks.filter((task) => task.type === 'todo' && task.status !== 'completed');
 
   const overdue = openTasks.filter((task) => task.deadline && task.deadline < today);
   const dueToday = openTasks.filter((task) => task.deadline === today);
 
   /**
-   * Hours against each stated goal this week, ordered by the priority the user
+   * Hours against each stated goal over the last seven days, ordered by the priority the user
    * gave it — not by the hours. A critical goal with nothing against it is the
    * most useful thing this screen can say, and sorting by size would bury it.
    */
   const goalProgress = useMemo(() => {
-    const weekAgo = new Date();
-    weekAgo.setDate(weekAgo.getDate() - 7);
-
     const minutes = new Map<string, number>();
-    for (const entry of entries) {
-      if (!entry.linkedGoal || !entry.startTime) continue;
-      if (new Date(entry.startTime) < weekAgo) continue;
-      const key = String(entry.linkedGoal);
-      minutes.set(key, (minutes.get(key) || 0) + Math.round((entry.duration || 0) / 60));
+    for (const entry of entries ?? []) {
+      if (!entry.linkedGoal) continue;
+      minutes.set(entry.linkedGoal, (minutes.get(entry.linkedGoal) || 0) + entry.seconds / 60);
     }
 
-    return goals
+    return (goals ?? [])
       .map((goal) => ({
         title: String(goal.title || '').trim(),
         priority: String(goal.priority || '').trim(),
@@ -154,20 +139,25 @@ export const TodayBand = () => {
       .sort((a, b) => priorityRank(a.priority) - priorityRank(b.priority));
   }, [goals, entries]);
 
-  const neglected = goalProgress.filter(
-    (goal) => goal.minutes === 0 && priorityRank(goal.priority) <= 1,
-  );
+  // Without the entries, "had no time" would be a guess.
+  const neglected = entries
+    ? goalProgress.filter((goal) => goal.minutes === 0 && priorityRank(goal.priority) <= 1)
+    : [];
 
-  const trackedToday = useMemo(
-    () =>
-      entries
-        .filter((entry) => entry.startTime && dateKey(new Date(entry.startTime)) === today)
-        .reduce((total, entry) => total + Math.round((entry.duration || 0) / 60), 0),
-    [entries, today],
-  );
+  const todaysEntries = (entries ?? []).filter((entry) => toDateKey(entry.start) === today);
+  const trackedToday = todaysEntries.reduce((total, entry) => total + entry.seconds, 0) / 60;
+  const running = timerRunning || todaysEntries.some((entry) => entry.active);
 
-  if (!loaded) {
-    return <div className="h-32 animate-pulse rounded-2xl border border-border bg-card/60" />;
+  const settled =
+    (entries || entriesFailed) && (goals || goalsFailed) && (boardLoad !== 'loading' || tasks.length > 0);
+  if (!settled) {
+    return (
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3" aria-busy="true" aria-label="Loading today">
+        {[0, 1, 2].map((card) => (
+          <Skeleton key={card} className="h-40 rounded-2xl" />
+        ))}
+      </div>
+    );
   }
 
   return (
@@ -178,18 +168,24 @@ export const TodayBand = () => {
           Today
         </h2>
         <p className="mt-2 text-3xl font-semibold text-foreground">
-          {trackedToday > 0 ? formatHours(trackedToday) : 'Nothing yet'}
+          {!entries ? '—' : trackedToday > 0 || running ? formatHours(trackedToday) : 'Nothing yet'}
         </p>
         <p className="text-sm text-muted-foreground">
-          {trackedToday > 0 ? 'tracked so far' : 'no timer has run today'}
+          {!entries
+            ? 'Your time could not be loaded. Refresh to try again.'
+            : running
+              ? 'tracked so far, timer running'
+              : trackedToday > 0
+                ? 'tracked so far'
+                : 'no timer has run today'}
         </p>
         <button
           type="button"
           onClick={() => navigate('/timer')}
-          className="mt-4 inline-flex items-center gap-2 rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+          className="mt-4 inline-flex items-center gap-2 rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         >
-          {trackedToday > 0 ? <Square className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-          {trackedToday > 0 ? 'Open timer' : 'Start tracking'}
+          {running ? <Timer className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+          {running ? 'Open timer' : trackedToday > 0 ? 'Track more' : 'Start tracking'}
         </button>
       </section>
 
@@ -199,12 +195,21 @@ export const TodayBand = () => {
           What you said you&rsquo;d do
         </h2>
 
-        <div className="mt-2 flex items-baseline gap-2">
-          <span className="text-3xl font-semibold text-foreground">
-            {habitsDone.length}/{habits.length || 0}
-          </span>
-          <span className="text-sm text-muted-foreground">habits done</span>
-        </div>
+        {boardLoad === 'error' && tasks.length === 0 ? (
+          <p className="mt-2 text-sm text-muted-foreground">Your tasks could not be loaded. Refresh to try again.</p>
+        ) : habits.length > 0 ? (
+          <div className="mt-2 flex items-baseline gap-2">
+            <span className="text-3xl font-semibold text-foreground">
+              {habitsDoneCount}/{habits.length}
+            </span>
+            <span className="text-sm text-muted-foreground">habits done</span>
+          </div>
+        ) : (
+          <div className="mt-2 flex items-baseline gap-2">
+            <span className="text-3xl font-semibold text-foreground">{openTasks.length}</span>
+            <span className="text-sm text-muted-foreground">open {openTasks.length === 1 ? 'task' : 'tasks'}</span>
+          </div>
+        )}
 
         {habitsLeft.length > 0 && (
           <p className="mt-1 truncate text-sm text-muted-foreground">
@@ -224,7 +229,7 @@ export const TodayBand = () => {
               {dueToday.length} due today
             </span>
           )}
-          {overdue.length === 0 && dueToday.length === 0 && (
+          {overdue.length === 0 && dueToday.length === 0 && boardLoad !== 'error' && (
             <span className="text-muted-foreground">Nothing due today.</span>
           )}
         </div>
@@ -241,12 +246,14 @@ export const TodayBand = () => {
       {/* Goals against reality */}
       <section className="rounded-2xl border border-border bg-card p-4">
         <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-          This week, against what matters
+          Last 7 days, against what matters
         </h2>
 
         {goalProgress.length === 0 ? (
           <p className="mt-2 text-sm text-muted-foreground">
-            No goals set yet. Add one and time logged against it shows up here.
+            {goalsFailed
+              ? 'Your goals could not be loaded. Refresh to try again.'
+              : 'No goals set yet. Add one and time logged against it shows up here.'}
           </p>
         ) : (
           <ul className="mt-2 space-y-1.5">
@@ -272,7 +279,7 @@ export const TodayBand = () => {
                       : 'shrink-0 font-medium text-foreground'
                   }
                 >
-                  {formatHours(goal.minutes)}
+                  {entries ? formatHours(goal.minutes) : '—'}
                 </span>
               </li>
             ))}
@@ -285,8 +292,8 @@ export const TodayBand = () => {
             <Flame className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             <span>
               {neglected.length === 1
-                ? `${neglected[0].title} is ${neglected[0].priority.toLowerCase()} priority and had no time this week.`
-                : `${neglected.length} of your highest-priority goals had no time this week.`}
+                ? `${neglected[0].title} is ${neglected[0].priority.toLowerCase()} priority and had no time in the last 7 days.`
+                : `${neglected.length} of your highest-priority goals had no time in the last 7 days.`}
             </span>
           </p>
         )}

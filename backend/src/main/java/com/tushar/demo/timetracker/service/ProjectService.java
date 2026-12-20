@@ -13,4 +13,6 @@ public interface ProjectService {
     Project updateProject(Long id, ProjectRequest request, Users user);
     void deleteProject(Long id, Users user);
 	Project createDefaultProject(Users savedUser);
+	/** Returns the user's default project, creating it first if it is missing. */
+	Project ensureDefaultProject(Users user);
 }

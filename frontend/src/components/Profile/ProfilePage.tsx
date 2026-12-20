@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, Clock3, LogOut, RefreshCcw, Save, Sparkles, Target, UserRound } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { PageHeader } from '../ui';
+import { Button, EmptyState, PageHeader } from '../ui';
 import { useToast } from '../Calendar_updated/components/hooks/use-toast';
 
 type Frequency = 'daily' | 'weekly' | 'biweekly';
@@ -437,26 +437,27 @@ const ProfilePage = () => {
   const [endingAllSessions, setEndingAllSessions] = useState(false);
 
   const { token } = useAuth();
+  // 'missing' is a person with no onboarding on file yet, not a failure.
+  const [loadError, setLoadError] = useState<'missing' | 'failed' | null>(null);
 
   const loadProfile = useCallback(async () => {
-    if (!token) {
-      toast({
-        title: 'Authentication required',
-        description: 'Please log in again to view profile settings.',
-        variant: 'destructive',
-      });
-      navigate('/login', { replace: true });
-      return;
-    }
-
     setLoading(true);
+    setLoadError(null);
     try {
+      // The route is already behind sign-in. The session may be a cookie with
+      // no stored token, so send the token when there is one rather than
+      // bouncing to /login when there isn't.
       const response = await fetch('/api/onboarding/getOnboardingData', {
-        headers: { Authorization: `Bearer ${token}` },
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        credentials: 'include',
       });
 
+      if (response.status === 404) {
+        setLoadError('missing');
+        return;
+      }
       if (!response.ok) {
-        throw new Error('Unable to load onboarding profile');
+        throw new Error(`Profile request failed with status ${response.status}`);
       }
 
       const data = await response.json();
@@ -464,15 +465,12 @@ const ProfilePage = () => {
       setSnapshot(normalized);
       setFormState(toFormState(normalized));
     } catch (error) {
-      toast({
-        title: 'Could not load profile',
-        description: error instanceof Error ? error.message : 'Try refreshing this page.',
-        variant: 'destructive',
-      });
+      console.error('Could not load profile:', error);
+      setLoadError('failed');
     } finally {
       setLoading(false);
     }
-  }, [navigate, toast, user?.name]);
+  }, [token, user?.name]);
 
   useEffect(() => {
     void loadProfile();
@@ -680,6 +678,30 @@ const ProfilePage = () => {
     }
   };
 
+  if (!loading && loadError) {
+    return (
+      <div className="min-h-full bg-background px-4 py-6 sm:px-6 md:px-8">
+        <div className="mx-auto max-w-xl pt-10">
+          {loadError === 'missing' ? (
+            <EmptyState
+              icon={Sparkles}
+              title="No profile yet"
+              description="Answer a few questions and your alter ego will have something to work from."
+              action={<Button onClick={() => navigate('/onboarding?redo=true')}>Set up your profile</Button>}
+            />
+          ) : (
+            <EmptyState
+              icon={RefreshCcw}
+              title="Couldn’t load your profile"
+              description="Something went wrong on our side. Nothing you saved is lost."
+              action={<Button onClick={() => void loadProfile()}>Try again</Button>}
+            />
+          )}
+        </div>
+      </div>
+    );
+  }
+
   if (loading || !formState || !snapshot) {
     return (
       <div className="min-h-full bg-background px-4 py-6 sm:px-6 md:px-8">
@@ -701,36 +723,36 @@ const ProfilePage = () => {
           description="Keep this current and everything else stays aligned with it."
         />
 
-        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <article className="rounded-2xl border border-border bg-card p-4 shadow-sm sm:p-5">
+        <section className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+          <article className="min-w-0 rounded-2xl border border-border bg-card p-4 shadow-sm sm:p-5">
             <div className="mb-3 inline-flex rounded-lg bg-accent p-2 text-accent-foreground">
               <Target className="h-4 w-4" />
             </div>
-            <p className="text-2xl font-semibold text-foreground">{snapshot.goals.length}</p>
+            <p className="text-xl font-semibold text-foreground sm:text-2xl">{snapshot.goals.length}</p>
             <p className="text-sm text-muted-foreground">Goals you are working on</p>
           </article>
 
-          <article className="rounded-2xl border border-border bg-card p-4 shadow-sm sm:p-5">
+          <article className="min-w-0 rounded-2xl border border-border bg-card p-4 shadow-sm sm:p-5">
             <div className="mb-3 inline-flex rounded-lg bg-accent p-2 text-accent-foreground">
               <Clock3 className="h-4 w-4" />
             </div>
-            <p className="text-2xl font-semibold text-foreground">{formState.checkInFrequency}</p>
+            <p className="text-xl font-semibold capitalize text-foreground sm:text-2xl">{formState.checkInFrequency}</p>
             <p className="text-sm text-muted-foreground">How often you check in</p>
           </article>
 
-          <article className="rounded-2xl border border-border bg-card p-4 shadow-sm sm:p-5">
+          <article className="min-w-0 rounded-2xl border border-border bg-card p-4 shadow-sm sm:p-5">
             <div className="mb-3 inline-flex rounded-lg bg-accent p-2 text-accent-foreground">
               <UserRound className="h-4 w-4" />
             </div>
-            <p className="text-2xl font-semibold text-foreground">{snapshot.mentor.archetype}</p>
+            <p className="text-xl font-semibold text-foreground sm:text-2xl">{snapshot.mentor.archetype}</p>
             <p className="text-sm text-muted-foreground">How it thinks</p>
           </article>
 
-          <article className="rounded-2xl border border-border bg-card p-4 shadow-sm sm:p-5">
+          <article className="min-w-0 rounded-2xl border border-border bg-card p-4 shadow-sm sm:p-5">
             <div className="mb-3 inline-flex rounded-lg bg-accent p-2 text-accent-foreground">
               <Sparkles className="h-4 w-4" />
             </div>
-            <p className="truncate text-lg font-semibold text-slate-900">{formState.timezone}</p>
+            <p className="truncate text-lg font-semibold text-foreground" title={formState.timezone}>{formState.timezone.split('/').pop()?.replace(/_/g, ' ')}</p>
             <p className="text-sm text-muted-foreground">Your timezone</p>
           </article>
         </section>
@@ -746,7 +768,7 @@ const ProfilePage = () => {
                 type="button"
                 onClick={handleLogoutAllDevices}
                 disabled={endingAllSessions}
-                className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-slate-50 px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-60"
+                className="inline-flex items-center justify-center gap-2 rounded-xl border border-border bg-muted px-4 py-2 text-sm font-medium text-foreground transition hover:bg-accent disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <LogOut className="h-4 w-4" />
                 {endingAllSessions ? 'Ending Sessions...' : 'Log out everywhere'}
@@ -755,7 +777,7 @@ const ProfilePage = () => {
                 type="button"
                 onClick={handleRedoOnboarding}
                 disabled={redoing}
-                className="inline-flex items-center justify-center gap-2 rounded-xl border border-rose-300 bg-rose-50 px-4 py-2 text-sm font-medium text-rose-700 transition hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-60"
+                className="inline-flex items-center justify-center gap-2 rounded-xl border border-destructive/30 bg-card px-4 py-2 text-sm font-medium text-destructive transition hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <RefreshCcw className="h-4 w-4" />
                 {redoing ? 'Preparing...' : 'Run setup again'}
@@ -766,98 +788,98 @@ const ProfilePage = () => {
           <form className="space-y-6" onSubmit={handleSave}>
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
               <label className="space-y-1 text-sm">
-                <span className="font-medium text-slate-700">Role</span>
+                <span className="font-medium text-foreground">Role</span>
                 <input
                   value={formState.role}
                   onChange={(event) => setFormState((prev) => prev ? { ...prev, role: event.target.value } : prev)}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-900 focus:border-sky-300 focus:outline-none"
+                  className="w-full rounded-xl border border-border bg-muted px-3 py-2.5 text-foreground focus:border-ring focus:outline-none"
                   placeholder="Professional"
                   required
                 />
               </label>
 
               <label className="space-y-1 text-sm">
-                <span className="font-medium text-slate-700">How it should talk</span>
+                <span className="font-medium text-foreground">How it should talk</span>
                 <input
                   value={formState.preferredTone}
                   onChange={(event) => setFormState((prev) => prev ? { ...prev, preferredTone: event.target.value } : prev)}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-900 focus:border-sky-300 focus:outline-none"
+                  className="w-full rounded-xl border border-border bg-muted px-3 py-2.5 text-foreground focus:border-ring focus:outline-none"
                   placeholder="Encouraging"
                 />
               </label>
 
               <label className="space-y-1 text-sm">
-                <span className="font-medium text-slate-700">How it talks</span>
+                <span className="font-medium text-foreground">How it talks</span>
                 <input
                   value={formState.mentorStyle}
                   onChange={(event) => setFormState((prev) => prev ? { ...prev, mentorStyle: event.target.value } : prev)}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-900 focus:border-sky-300 focus:outline-none"
+                  className="w-full rounded-xl border border-border bg-muted px-3 py-2.5 text-foreground focus:border-ring focus:outline-none"
                   placeholder="Friendly"
                 />
               </label>
 
               <label className="space-y-1 text-sm">
-                <span className="font-medium text-slate-700">Work starts</span>
+                <span className="font-medium text-foreground">Work starts</span>
                 <input
                   type="time"
                   value={formState.workStart}
                   onChange={(event) => setFormState((prev) => prev ? { ...prev, workStart: event.target.value } : prev)}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-900 focus:border-sky-300 focus:outline-none"
+                  className="w-full rounded-xl border border-border bg-muted px-3 py-2.5 text-foreground focus:border-ring focus:outline-none"
                 />
               </label>
 
               <label className="space-y-1 text-sm">
-                <span className="font-medium text-slate-700">Work ends</span>
+                <span className="font-medium text-foreground">Work ends</span>
                 <input
                   type="time"
                   value={formState.workEnd}
                   onChange={(event) => setFormState((prev) => prev ? { ...prev, workEnd: event.target.value } : prev)}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-900 focus:border-sky-300 focus:outline-none"
+                  className="w-full rounded-xl border border-border bg-muted px-3 py-2.5 text-foreground focus:border-ring focus:outline-none"
                 />
               </label>
 
               <label className="space-y-1 text-sm">
-                <span className="font-medium text-slate-700">Timezone</span>
+                <span className="font-medium text-foreground">Timezone</span>
                 <input
                   value={formState.timezone}
                   onChange={(event) => setFormState((prev) => prev ? { ...prev, timezone: event.target.value } : prev)}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-900 focus:border-sky-300 focus:outline-none"
+                  className="w-full rounded-xl border border-border bg-muted px-3 py-2.5 text-foreground focus:border-ring focus:outline-none"
                   placeholder="America/New_York"
                 />
               </label>
 
               <label className="space-y-1 text-sm">
-                <span className="font-medium text-slate-700">DND Start</span>
+                <span className="font-medium text-foreground">Do not disturb from</span>
                 <input
                   type="time"
                   value={formState.dndStart}
                   onChange={(event) => setFormState((prev) => prev ? { ...prev, dndStart: event.target.value } : prev)}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-900 focus:border-sky-300 focus:outline-none"
+                  className="w-full rounded-xl border border-border bg-muted px-3 py-2.5 text-foreground focus:border-ring focus:outline-none"
                 />
               </label>
 
               <label className="space-y-1 text-sm">
-                <span className="font-medium text-slate-700">DND End</span>
+                <span className="font-medium text-foreground">Do not disturb until</span>
                 <input
                   type="time"
                   value={formState.dndEnd}
                   onChange={(event) => setFormState((prev) => prev ? { ...prev, dndEnd: event.target.value } : prev)}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-900 focus:border-sky-300 focus:outline-none"
+                  className="w-full rounded-xl border border-border bg-muted px-3 py-2.5 text-foreground focus:border-ring focus:outline-none"
                 />
               </label>
 
               <label className="space-y-1 text-sm">
-                <span className="font-medium text-slate-700">Check-in Time</span>
+                <span className="font-medium text-foreground">Check in at</span>
                 <input
                   type="time"
                   value={formState.checkInTime}
                   onChange={(event) => setFormState((prev) => prev ? { ...prev, checkInTime: event.target.value } : prev)}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-900 focus:border-sky-300 focus:outline-none"
+                  className="w-full rounded-xl border border-border bg-muted px-3 py-2.5 text-foreground focus:border-ring focus:outline-none"
                 />
               </label>
 
               <label className="space-y-1 text-sm">
-                <span className="font-medium text-slate-700">Check-in Frequency</span>
+                <span className="font-medium text-foreground">How often</span>
                 <select
                   value={formState.checkInFrequency}
                   onChange={(event) =>
@@ -870,7 +892,7 @@ const ProfilePage = () => {
                         : prev
                     )
                   }
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-slate-900 focus:border-sky-300 focus:outline-none"
+                  className="w-full rounded-xl border border-border bg-muted px-3 py-2.5 text-foreground focus:border-ring focus:outline-none"
                 >
                   <option value="daily">Daily</option>
                   <option value="weekly">Weekly</option>
@@ -879,15 +901,15 @@ const ProfilePage = () => {
               </label>
             </div>
 
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-              <h3 className="text-sm font-semibold text-slate-800">How it should treat you</h3>
-              <p className="mt-1 text-xs text-slate-600">
+            <div className="rounded-xl border border-border bg-muted p-4">
+              <h3 className="text-sm font-semibold text-foreground">How it should treat you</h3>
+              <p className="mt-1 text-xs text-muted-foreground">
                 How it talks to you, how hard it pushes, and how it holds you to things.
               </p>
 
               <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
                 <label className="space-y-1 text-sm">
-                  <span className="font-medium text-slate-700">How it talks</span>
+                  <span className="font-medium text-foreground">How it talks</span>
                   <input
                     value={formState.coachCommunicationStyle}
                     onChange={(event) =>
@@ -895,13 +917,13 @@ const ProfilePage = () => {
                         prev ? { ...prev, coachCommunicationStyle: event.target.value } : prev
                       )
                     }
-                    className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-slate-900 focus:border-sky-300 focus:outline-none"
+                    className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-foreground focus:border-ring focus:outline-none"
                     placeholder="adaptive"
                   />
                 </label>
 
                 <label className="space-y-1 text-sm">
-                  <span className="font-medium text-slate-700">Challenge Level (1-10)</span>
+                  <span className="font-medium text-foreground">Challenge Level (1-10)</span>
                   <input
                     type="number"
                     min={1}
@@ -917,12 +939,12 @@ const ProfilePage = () => {
                           : prev
                       )
                     }
-                    className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-slate-900 focus:border-sky-300 focus:outline-none"
+                    className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-foreground focus:border-ring focus:outline-none"
                   />
                 </label>
 
                 <label className="space-y-1 text-sm">
-                  <span className="font-medium text-slate-700">How hard it pushes</span>
+                  <span className="font-medium text-foreground">How hard it pushes</span>
                   <input
                     value={formState.coachAccountabilityMode}
                     onChange={(event) =>
@@ -930,13 +952,13 @@ const ProfilePage = () => {
                         prev ? { ...prev, coachAccountabilityMode: event.target.value } : prev
                       )
                     }
-                    className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-slate-900 focus:border-sky-300 focus:outline-none"
+                    className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-foreground focus:border-ring focus:outline-none"
                     placeholder="balanced"
                   />
                 </label>
 
                 <label className="space-y-1 text-sm">
-                  <span className="font-medium text-slate-700">How it helps you decide</span>
+                  <span className="font-medium text-foreground">How it helps you decide</span>
                   <input
                     value={formState.coachDecisionStyle}
                     onChange={(event) =>
@@ -944,22 +966,22 @@ const ProfilePage = () => {
                         prev ? { ...prev, coachDecisionStyle: event.target.value } : prev
                       )
                     }
-                    className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-slate-900 focus:border-sky-300 focus:outline-none"
+                    className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-foreground focus:border-ring focus:outline-none"
                     placeholder="data-driven"
                   />
                 </label>
               </div>
             </div>
 
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-              <h3 className="text-sm font-semibold text-slate-800">What matters to you</h3>
-              <p className="mt-1 text-xs text-slate-600">
+            <div className="rounded-xl border border-border bg-muted p-4">
+              <h3 className="text-sm font-semibold text-foreground">What matters to you</h3>
+              <p className="mt-1 text-xs text-muted-foreground">
                 Tune productivity, health, finance, and journal preferences so Agentic suggestions stay personalized.
               </p>
 
               <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
                 <label className="space-y-1 text-sm">
-                  <span className="font-medium text-slate-700">How you focus</span>
+                  <span className="font-medium text-foreground">How you focus</span>
                   <input
                     value={formState.productivityFocusStyle}
                     onChange={(event) =>
@@ -967,13 +989,13 @@ const ProfilePage = () => {
                         prev ? { ...prev, productivityFocusStyle: event.target.value } : prev
                       )
                     }
-                    className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-slate-900 focus:border-sky-300 focus:outline-none"
+                    className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-foreground focus:border-ring focus:outline-none"
                     placeholder="deep-work"
                   />
                 </label>
 
                 <label className="space-y-1 text-sm">
-                  <span className="font-medium text-slate-700">Deep Work Target (h + m)</span>
+                  <span className="font-medium text-foreground">Deep Work Target (h + m)</span>
                   <input
                     type="number"
                     min={0}
@@ -988,12 +1010,12 @@ const ProfilePage = () => {
                           : prev
                       )
                     }
-                    className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-slate-900 focus:border-sky-300 focus:outline-none"
+                    className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-foreground focus:border-ring focus:outline-none"
                   />
                 </label>
 
                 <label className="space-y-1 text-sm">
-                  <span className="font-medium text-slate-700">How often you plan</span>
+                  <span className="font-medium text-foreground">How often you plan</span>
                   <input
                     value={formState.productivityPlanningCadence}
                     onChange={(event) =>
@@ -1001,13 +1023,13 @@ const ProfilePage = () => {
                         prev ? { ...prev, productivityPlanningCadence: event.target.value } : prev
                       )
                     }
-                    className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-slate-900 focus:border-sky-300 focus:outline-none"
+                    className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-foreground focus:border-ring focus:outline-none"
                     placeholder="daily"
                   />
                 </label>
 
                 <label className="space-y-1 text-sm">
-                  <span className="font-medium text-slate-700">How you prioritize</span>
+                  <span className="font-medium text-foreground">How you prioritize</span>
                   <input
                     value={formState.productivityPrioritySystem}
                     onChange={(event) =>
@@ -1015,13 +1037,13 @@ const ProfilePage = () => {
                         prev ? { ...prev, productivityPrioritySystem: event.target.value } : prev
                       )
                     }
-                    className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-slate-900 focus:border-sky-300 focus:outline-none"
+                    className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-foreground focus:border-ring focus:outline-none"
                     placeholder="impact-first"
                   />
                 </label>
 
                 <label className="space-y-1 text-sm">
-                  <span className="font-medium text-slate-700">Sleep Target (hours)</span>
+                  <span className="font-medium text-foreground">Sleep Target (hours)</span>
                   <input
                     type="number"
                     min={0}
@@ -1037,12 +1059,12 @@ const ProfilePage = () => {
                           : prev
                       )
                     }
-                    className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-slate-900 focus:border-sky-300 focus:outline-none"
+                    className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-foreground focus:border-ring focus:outline-none"
                   />
                 </label>
 
                 <label className="space-y-1 text-sm">
-                  <span className="font-medium text-slate-700">Movement Goal (h + m)</span>
+                  <span className="font-medium text-foreground">Movement Goal (h + m)</span>
                   <input
                     type="number"
                     min={0}
@@ -1057,12 +1079,12 @@ const ProfilePage = () => {
                           : prev
                       )
                     }
-                    className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-slate-900 focus:border-sky-300 focus:outline-none"
+                    className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-foreground focus:border-ring focus:outline-none"
                   />
                 </label>
 
                 <label className="space-y-1 text-sm">
-                  <span className="font-medium text-slate-700">When things get heavy</span>
+                  <span className="font-medium text-foreground">When things get heavy</span>
                   <input
                     value={formState.healthStressApproach}
                     onChange={(event) =>
@@ -1070,13 +1092,13 @@ const ProfilePage = () => {
                         prev ? { ...prev, healthStressApproach: event.target.value } : prev
                       )
                     }
-                    className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-slate-900 focus:border-sky-300 focus:outline-none"
+                    className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-foreground focus:border-ring focus:outline-none"
                     placeholder="mindfulness"
                   />
                 </label>
 
                 <label className="space-y-1 text-sm">
-                  <span className="font-medium text-slate-700">How you eat</span>
+                  <span className="font-medium text-foreground">How you eat</span>
                   <input
                     value={formState.healthNutritionStyle}
                     onChange={(event) =>
@@ -1084,13 +1106,13 @@ const ProfilePage = () => {
                         prev ? { ...prev, healthNutritionStyle: event.target.value } : prev
                       )
                     }
-                    className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-slate-900 focus:border-sky-300 focus:outline-none"
+                    className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-foreground focus:border-ring focus:outline-none"
                     placeholder="balanced"
                   />
                 </label>
 
                 <label className="space-y-1 text-sm">
-                  <span className="font-medium text-slate-700">How often you budget</span>
+                  <span className="font-medium text-foreground">How often you budget</span>
                   <input
                     value={formState.financeBudgetCadence}
                     onChange={(event) =>
@@ -1098,13 +1120,13 @@ const ProfilePage = () => {
                         prev ? { ...prev, financeBudgetCadence: event.target.value } : prev
                       )
                     }
-                    className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-slate-900 focus:border-sky-300 focus:outline-none"
+                    className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-foreground focus:border-ring focus:outline-none"
                     placeholder="weekly"
                   />
                 </label>
 
                 <label className="space-y-1 text-sm">
-                  <span className="font-medium text-slate-700">What you are saving for</span>
+                  <span className="font-medium text-foreground">What you are saving for</span>
                   <input
                     value={formState.financeSavingsPriority}
                     onChange={(event) =>
@@ -1112,13 +1134,13 @@ const ProfilePage = () => {
                         prev ? { ...prev, financeSavingsPriority: event.target.value } : prev
                       )
                     }
-                    className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-slate-900 focus:border-sky-300 focus:outline-none"
+                    className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-foreground focus:border-ring focus:outline-none"
                     placeholder="steady"
                   />
                 </label>
 
                 <label className="space-y-1 text-sm">
-                  <span className="font-medium text-slate-700">Risk appetite</span>
+                  <span className="font-medium text-foreground">Risk appetite</span>
                   <input
                     value={formState.financeRiskProfile}
                     onChange={(event) =>
@@ -1126,13 +1148,13 @@ const ProfilePage = () => {
                         prev ? { ...prev, financeRiskProfile: event.target.value } : prev
                       )
                     }
-                    className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-slate-900 focus:border-sky-300 focus:outline-none"
+                    className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-foreground focus:border-ring focus:outline-none"
                     placeholder="moderate"
                   />
                 </label>
 
                 <label className="space-y-1 text-sm">
-                  <span className="font-medium text-slate-700">Spending Guardrail (%)</span>
+                  <span className="font-medium text-foreground">Spending Guardrail (%)</span>
                   <input
                     type="number"
                     min={0}
@@ -1148,12 +1170,12 @@ const ProfilePage = () => {
                           : prev
                       )
                     }
-                    className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-slate-900 focus:border-sky-300 focus:outline-none"
+                    className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-foreground focus:border-ring focus:outline-none"
                   />
                 </label>
 
                 <label className="space-y-1 text-sm">
-                  <span className="font-medium text-slate-700">How often you reflect</span>
+                  <span className="font-medium text-foreground">How often you reflect</span>
                   <input
                     value={formState.journalReflectionFrequency}
                     onChange={(event) =>
@@ -1161,13 +1183,13 @@ const ProfilePage = () => {
                         prev ? { ...prev, journalReflectionFrequency: event.target.value } : prev
                       )
                     }
-                    className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-slate-900 focus:border-sky-300 focus:outline-none"
+                    className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-foreground focus:border-ring focus:outline-none"
                     placeholder="daily"
                   />
                 </label>
 
                 <label className="space-y-1 text-sm">
-                  <span className="font-medium text-slate-700">How deep you go</span>
+                  <span className="font-medium text-foreground">How deep you go</span>
                   <input
                     value={formState.journalReflectionDepth}
                     onChange={(event) =>
@@ -1175,13 +1197,13 @@ const ProfilePage = () => {
                         prev ? { ...prev, journalReflectionDepth: event.target.value } : prev
                       )
                     }
-                    className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-slate-900 focus:border-sky-300 focus:outline-none"
+                    className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-foreground focus:border-ring focus:outline-none"
                     placeholder="balanced"
                   />
                 </label>
 
                 <label className="space-y-1 text-sm">
-                  <span className="font-medium text-slate-700">Gratitude</span>
+                  <span className="font-medium text-foreground">Gratitude</span>
                   <input
                     value={formState.journalGratitudeMode}
                     onChange={(event) =>
@@ -1189,15 +1211,15 @@ const ProfilePage = () => {
                         prev ? { ...prev, journalGratitudeMode: event.target.value } : prev
                       )
                     }
-                    className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-slate-900 focus:border-sky-300 focus:outline-none"
+                    className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-foreground focus:border-ring focus:outline-none"
                     placeholder="3-things"
                   />
                 </label>
               </div>
             </div>
 
-            <div className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:grid-cols-3">
-              <label className="flex items-center gap-2 text-sm text-slate-700">
+            <div className="grid gap-3 rounded-xl border border-border bg-muted p-4 sm:grid-cols-3">
+              <label className="flex items-center gap-2 text-sm text-foreground">
                 <input
                   type="checkbox"
                   checked={formState.remindersEnabled}
@@ -1209,7 +1231,7 @@ const ProfilePage = () => {
                 />
                 Reminders enabled
               </label>
-              <label className="flex items-center gap-2 text-sm text-slate-700">
+              <label className="flex items-center gap-2 text-sm text-foreground">
                 <input
                   type="checkbox"
                   checked={formState.calendarSync}
@@ -1221,7 +1243,7 @@ const ProfilePage = () => {
                 />
                 Calendar sync
               </label>
-              <label className="flex items-center gap-2 text-sm text-slate-700">
+              <label className="flex items-center gap-2 text-sm text-foreground">
                 <input
                   type="checkbox"
                   checked={formState.taskManagementSync}
@@ -1235,15 +1257,15 @@ const ProfilePage = () => {
               </label>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
-              <div className="inline-flex items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+              <div className="inline-flex items-center gap-2 rounded-lg bg-warning/15 px-3 py-2 text-xs text-warning">
                 <AlertTriangle className="h-3.5 w-3.5" />
                 Changing this changes the answers you get.
               </div>
               <button
                 type="submit"
                 disabled={saving}
-                className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
+                className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <Save className="h-4 w-4" />
                 {saving ? 'Saving...' : 'Save changes'}

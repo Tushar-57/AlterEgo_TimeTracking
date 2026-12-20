@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Edit3,
   Flag,
+  ListChecks,
   ListTodo,
   Plus,
   Repeat,
@@ -21,10 +22,26 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { useTaskStore } from '../store/taskStore';
+import { countCurrentRun, normalizeTaskType, toDateKey, useTaskStore } from '../store/taskStore';
+import { flushTaskBoard, loadTaskBoard, useTaskBoardStatus } from '../store/taskBoardSync';
 import { useAuth } from '../context/AuthContext';
 import type { Task, TaskPriority, TaskStatus, TaskType } from '../store/taskStore';
+import { useUnsavedChangesGuard } from '../hooks/useUnsavedChangesGuard';
+import { authHeaders } from '../lib/http';
 import { formatMinutesAsHoursMinutes } from '../utils/utils';
+import { EmptyState, PageHeader, Skeleton } from './ui';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from './Calendar_updated/components/ui/dialog';
+import { ToastAction } from './ui/toast';
+import { useToast } from '../hooks/use-toast';
+import { celebrate } from '../lib/celebrate';
+import { NextUpCard } from './Tasks/NextUpCard';
+import { QuickAddBar } from './Tasks/QuickAddBar';
+import { TaskSteps, TaskTimerButtons } from './Tasks/TaskExtras';
 
 type DraftTask = {
   type: TaskType;
@@ -111,41 +128,28 @@ type HabitSyncPayload = {
 };
 
 const priorityStyles: Record<TaskPriority, string> = {
-  low: 'bg-blue-50 text-blue-700',
-  medium: 'bg-amber-50 text-amber-700',
-  high: 'bg-rose-50 text-rose-700',
+  low: 'bg-secondary text-secondary-foreground',
+  medium: 'bg-warning/15 text-warning',
+  high: 'bg-destructive/10 text-destructive',
 };
 
-const statusStyles: Record<TaskStatus, string> = {
-  todo: 'bg-slate-100 text-slate-700',
-  'in-progress': 'bg-indigo-50 text-indigo-700',
-  completed: 'bg-emerald-50 text-emerald-700',
-};
+const priorityLabels: Record<TaskPriority, string> = { low: 'Low', medium: 'Medium', high: 'High' };
 
-const modeThemes: Record<TaskType, { cardBorder: string; title: string; subtitle: string; glow: string }> = {
+const modeThemes: Record<TaskType, { cardBorder: string; title: string; subtitle: string }> = {
   todo: {
-    cardBorder: 'border-cyan-200',
+    cardBorder: 'border-border',
     title: 'Tasks',
     subtitle: 'Capture outcomes, due dates, and clear execution blocks.',
-    glow: 'from-cyan-600 via-sky-600 to-blue-600',
   },
   habit: {
-    cardBorder: 'border-fuchsia-200',
+    cardBorder: 'border-border',
     title: 'Habits',
     subtitle: 'Build repeatable routines with visible streak momentum.',
-    glow: 'from-fuchsia-600 via-purple-600 to-violet-600',
   },
 };
 
 const CONTRIBUTION_WINDOW_DAYS = 140;
 const HABIT_LINE_WINDOW_DAYS = 30;
-
-const toDateKey = (date: Date) => {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-};
 
 const parseDateKey = (dateKey: string) => {
   const [year, month, day] = dateKey.split('-').map(Number);
@@ -290,17 +294,7 @@ const buildDailyHabitSeries = (completionMap: Map<string, number>) => {
 };
 
 const computeHabitRuns = (completionMap: Map<string, number>) => {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-
-  let currentRun = 0;
-  for (let offset = 0; ; offset += 1) {
-    const dateKey = toDateKey(shiftDays(today, -offset));
-    if ((completionMap.get(dateKey) || 0) <= 0) {
-      break;
-    }
-    currentRun += 1;
-  }
+  const currentRun = countCurrentRun((dateKey) => (completionMap.get(dateKey) || 0) > 0);
 
   const sortedKeys = Array.from(completionMap.keys()).sort(sortDateKeysAsc);
   let longestRun = 0;
@@ -364,6 +358,8 @@ const buildHabitTrendSnapshot = (habitTasks: Task[]): HabitTrendSnapshot => {
 const buildHabitSyncPayload = (habitTasks: Task[], trendSnapshot: HabitTrendSnapshot): HabitSyncPayload => {
   const completionMap = buildHabitCompletionMap(habitTasks);
   const todayKey = toDateKey(new Date());
+  const weekStartKey = toDateKey(shiftDays(new Date(), -6));
+  const monthStartKey = toDateKey(shiftDays(new Date(), -29));
 
   const sortedDailyKeys = Array.from(completionMap.keys()).sort(sortDateKeysAsc);
   const dailyCompletionCounts = Object.fromEntries(
@@ -374,14 +370,8 @@ const buildHabitSyncPayload = (habitTasks: Task[], trendSnapshot: HabitTrendSnap
     if (dates.length === 0) return 'not_started';
     if (dates.length === 1) return 'started';
     
-    // Check for recent completions (last 7 days)
-    const today = new Date();
-    const recentCompletions = dates.filter(d => {
-      const date = new Date(d);
-      const daysDiff = (today.getTime() - date.getTime()) / (1000 * 60 * 60 * 24);
-      return daysDiff <= 7;
-    }).length;
-    
+    const recentCompletions = dates.filter((dateKey) => dateKey >= weekStartKey).length;
+
     if (recentCompletions >= 5) return 'very_consistent';
     if (recentCompletions >= 3) return 'consistent';
     if (recentCompletions >= 1) return 'struggling';
@@ -392,8 +382,8 @@ const buildHabitSyncPayload = (habitTasks: Task[], trendSnapshot: HabitTrendSnap
     .sort((left, right) => left.id.localeCompare(right.id))
     .map((habit) => {
       const completedDates = Array.from(new Set(habit.completedDates)).sort(sortDateKeysAsc);
-      const last7Days = completedDates.slice(-7);
-      const last30Days = completedDates.slice(-30);
+      const last7Days = completedDates.filter((dateKey) => dateKey >= weekStartKey);
+      const last30Days = completedDates.filter((dateKey) => dateKey >= monthStartKey);
       
       return {
         id: habit.id,
@@ -444,14 +434,9 @@ const buildHabitSyncPayload = (habitTasks: Task[], trendSnapshot: HabitTrendSnap
 
 const formatSeriesTick = (dateKey: string) => parseDateKey(dateKey).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 
-const normalizeTaskType = (rawType: unknown): TaskType => {
-  const normalized = String(rawType || '').trim().toLowerCase();
-  return normalized === 'habit' ? 'habit' : 'todo';
-};
-
 const formatDuration = (minutes: number) => {
   const safeMinutes = Math.max(0, Math.floor(Number.isFinite(minutes) ? minutes : 0));
-  return formatMinutesAsHoursMinutes(safeMinutes);
+  return safeMinutes > 0 && safeMinutes < 60 ? `${safeMinutes}m` : formatMinutesAsHoursMinutes(safeMinutes);
 };
 
 const formatDate = (value?: string) => {
@@ -459,7 +444,7 @@ const formatDate = (value?: string) => {
     return 'Not set';
   }
 
-  const parsed = new Date(value);
+  const parsed = parseDateKey(value.slice(0, 10));
   if (Number.isNaN(parsed.getTime())) {
     return 'Not set';
   }
@@ -471,12 +456,25 @@ const formatDate = (value?: string) => {
   });
 };
 
-const isCompletedToday = (task: Task) => {
-  const today = new Date();
-  const key = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(
-    today.getDate()
-  ).padStart(2, '0')}`;
-  return task.completedDates.includes(key);
+const isCompletedToday = (task: Task) => task.completedDates.includes(toDateKey(new Date()));
+
+const isOverdue = (task: Task) =>
+  task.status !== 'completed' && Boolean(task.deadline) && task.deadline!.slice(0, 10) < toDateKey(new Date());
+
+/**
+ * Open tasks by deadline, finished ones last. The list used to sort by last
+ * change, so ticking something moved it out from under your cursor.
+ */
+const compareTasks = (left: Task, right: Task) => {
+  const byCreated = left.createdAt.localeCompare(right.createdAt);
+  if (normalizeTaskType(left.type) === 'habit') return byCreated;
+
+  const leftDone = left.status === 'completed';
+  const rightDone = right.status === 'completed';
+  if (leftDone !== rightDone) return leftDone ? 1 : -1;
+  if (leftDone) return right.updatedAt.localeCompare(left.updatedAt);
+  // No deadline sorts after every real one.
+  return (left.deadline || '9999').localeCompare(right.deadline || '9999') || byCreated;
 };
 
 const defaultDraft = (mode: TaskType): DraftTask => ({
@@ -510,101 +508,42 @@ const draftFromTask = (task: Task): DraftTask => ({
 });
 
 const TaskManager = () => {
-  const { tasks, replaceTasks, addTask, updateTask, deleteTask, updateTaskStatus, toggleTaskCompletion, seedSampleHabits } = useTaskStore();
+  const { tasks, addTask, updateTask, deleteTask, updateTaskStatus, toggleTaskCompletion, addStarterHabits } =
+    useTaskStore();
+  const { load: boardLoad, saveFailed } = useTaskBoardStatus();
+  const { toast } = useToast();
   const lastHabitSyncSignatureRef = useRef<string>('');
-  const hasHydratedFromServerRef = useRef(false);
-  const skipNextServerPushRef = useRef(false);
+  const hasChosenModeRef = useRef(false);
 
   const [activeMode, setActiveMode] = useState<TaskType>('todo');
-  const [hasUserSelectedMode, setHasUserSelectedMode] = useState(false);
   const [showEditor, setShowEditor] = useState(false);
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [statusFilter, setStatusFilter] = useState<'all' | TaskStatus>('all');
   const [priorityFilter, setPriorityFilter] = useState<'all' | TaskPriority>('all');
   const [draft, setDraft] = useState<DraftTask>(defaultDraft('todo'));
+  const [savedDraft, setSavedDraft] = useState<DraftTask>(draft);
   const [availableProjects, setAvailableProjects] = useState<ProjectOption[]>([]);
   const [availableTags, setAvailableTags] = useState<TagOption[]>([]);
   const [loadingTaskMeta, setLoadingTaskMeta] = useState(false);
-  const { token } = useAuth();
+  const { token, user } = useAuth();
+  const email = user?.email;
 
   useEffect(() => {
-    seedSampleHabits();
-  }, [seedSampleHabits]);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    const hydrateFromServer = async () => {
-      if (!token) {
-        hasHydratedFromServerRef.current = true;
-        return;
-      }
-
-      try {
-        const response = await fetch('/api/task-board/state', {
-          method: 'GET',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-          credentials: 'include',
-        });
-
-        if (!response.ok) {
-          hasHydratedFromServerRef.current = true;
-          return;
-        }
-
-        const payload = (await response.json()) as { tasks?: Task[] };
-        if (!cancelled && Array.isArray(payload.tasks)) {
-          skipNextServerPushRef.current = true;
-          replaceTasks(payload.tasks);
-        }
-      } catch {
-        // Local persistence remains available if server sync is unavailable.
-      } finally {
-        hasHydratedFromServerRef.current = true;
-      }
-    };
-
-    void hydrateFromServer();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [replaceTasks]);
+    void loadTaskBoard(email);
+  }, [email]);
 
   useEffect(() => {
     let cancelled = false;
 
     const loadTaskMeta = async () => {
-      if (!token) {
-        setAvailableProjects([]);
-        setAvailableTags([]);
-        return;
-      }
-
       setLoadingTaskMeta(true);
+      const init: RequestInit = { headers: authHeaders(token), credentials: 'include' };
 
       try {
         const [projectsResponse, tagsResponse] = await Promise.all([
-          fetch('/api/projects/userProjects', {
-            method: 'GET',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${token}`,
-            },
-            credentials: 'include',
-          }),
-          fetch('/api/tags', {
-            method: 'GET',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${token}`,
-            },
-            credentials: 'include',
-          }),
+          fetch('/api/projects/userProjects', init),
+          fetch('/api/tags', init),
         ]);
 
         const projectsPayload = projectsResponse.ok
@@ -659,53 +598,22 @@ const TaskManager = () => {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [token]);
 
+  // Someone who only keeps habits should land on them. Decided once, when the
+  // board arrives: doing it on every change moved people to Habits the moment
+  // they removed their last task.
   useEffect(() => {
-    if (!hasHydratedFromServerRef.current) {
-      return;
-    }
-
-    if (skipNextServerPushRef.current) {
-      skipNextServerPushRef.current = false;
-      return;
-    }
-
-    const timeout = window.setTimeout(() => {
-      if (!token) {
-        return;
-      }
-
-      void fetch('/api/task-board/state', {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        credentials: 'include',
-        body: JSON.stringify({ tasks }),
-      }).catch(() => {
-        // Keep local storage as fallback even if server sync fails.
-      });
-    }, 700);
-
-    return () => {
-      window.clearTimeout(timeout);
-    };
-  }, [tasks]);
-
-  useEffect(() => {
-    const todoCount = tasks.filter((task) => normalizeTaskType(task.type) === 'todo').length;
-    const habitCount = tasks.filter((task) => normalizeTaskType(task.type) === 'habit').length;
-    if (!hasUserSelectedMode && activeMode === 'todo' && todoCount === 0 && habitCount > 0) {
+    if (boardLoad === 'loading' || hasChosenModeRef.current) return;
+    hasChosenModeRef.current = true;
+    const { tasks: loaded } = useTaskStore.getState();
+    if (loaded.length > 0 && loaded.every((task) => normalizeTaskType(task.type) === 'habit')) {
       setActiveMode('habit');
     }
-  }, [activeMode, hasUserSelectedMode, tasks]);
+  }, [boardLoad]);
 
   const modeTasks = useMemo(() => {
-    return tasks
-      .filter((task) => normalizeTaskType(task.type) === activeMode)
-      .sort((left, right) => new Date(right.updatedAt).getTime() - new Date(left.updatedAt).getTime());
+    return tasks.filter((task) => normalizeTaskType(task.type) === activeMode).sort(compareTasks);
   }, [activeMode, tasks]);
 
   const allHabitTasks = useMemo(
@@ -719,7 +627,8 @@ const TaskManager = () => {
   );
 
   useEffect(() => {
-    if (!token) {
+    // Before the board has loaded this would report "no habits" to the coach.
+    if (boardLoad !== 'ready') {
       return;
     }
 
@@ -738,8 +647,9 @@ const TaskManager = () => {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
+            ...authHeaders(token),
           },
+          credentials: 'include',
           body: JSON.stringify(payload),
         });
       } catch (error) {
@@ -748,7 +658,7 @@ const TaskManager = () => {
     };
 
     void syncHabitsToAgentic();
-  }, [allHabitTasks, habitTrendSnapshot]);
+  }, [allHabitTasks, boardLoad, habitTrendSnapshot, token]);
 
   const filteredTasks = useMemo(() => {
     return modeTasks
@@ -763,16 +673,11 @@ const TaskManager = () => {
   const modeStats = useMemo(() => {
     const total = modeTasks.length;
     const completed = modeTasks.filter((task) => task.status === 'completed').length;
-    const dueSoon = modeTasks.filter((task) => {
-      if (!task.deadline || normalizeTaskType(task.type) !== 'todo') {
-        return false;
-      }
-
-      const deadline = new Date(task.deadline);
-      const now = new Date();
-      const diffMs = deadline.getTime() - now.getTime();
-      return diffMs >= 0 && diffMs <= 3 * 24 * 60 * 60 * 1000;
-    }).length;
+    const todayKey = toDateKey(new Date());
+    const soonKey = toDateKey(shiftDays(new Date(), 3));
+    const open = modeTasks.filter((task) => task.status !== 'completed' && task.deadline);
+    const dueSoon = open.filter((task) => task.deadline! >= todayKey && task.deadline! <= soonKey).length;
+    const overdue = open.filter(isOverdue).length;
 
     const completedTodayCount = modeTasks.filter((task) => normalizeTaskType(task.type) === 'habit' && isCompletedToday(task)).length;
     const highestStreak = modeTasks.reduce((max, task) => Math.max(max, task.currentStreak), 0);
@@ -782,6 +687,9 @@ const TaskManager = () => {
     /**
      * Follow-through over the last thirty days: the share of the
      * habit-days on offer that were actually ticked.
+     *
+     * A habit only has the days since it was created on offer. One made this
+     * morning used to count thirty missed chances against itself.
      *
      * The card beside it said "Completed", which for a habit is not a
      * number that means anything — habits recur, they are not finished. So
@@ -796,13 +704,15 @@ const TaskManager = () => {
     let ticks = 0;
 
     if (habits.length > 0) {
-      const since = new Date();
-      since.setDate(since.getDate() - (windowDays - 1));
-      const sinceKey = toDateKey(since);
+      const windowStartKey = toDateKey(shiftDays(new Date(), -(windowDays - 1)));
 
       for (const habit of habits) {
-        opportunities += windowDays;
-        ticks += (habit.completedDates || []).filter((key) => key >= sinceKey).length;
+        // Ticks can predate creation (imported habits), so start from whichever came first.
+        const firstKey = [toDateKey(new Date(habit.createdAt)), ...habit.completedDates].sort(sortDateKeysAsc)[0];
+        const startKey = firstKey > windowStartKey ? firstKey : windowStartKey;
+        const days = Math.round((parseDateKey(todayKey).getTime() - parseDateKey(startKey).getTime()) / 86_400_000) + 1;
+        opportunities += Math.max(1, days);
+        ticks += new Set(habit.completedDates.filter((key) => key >= startKey && key <= todayKey)).size;
       }
     }
 
@@ -813,6 +723,7 @@ const TaskManager = () => {
       total,
       completed,
       dueSoon,
+      overdue,
       completedTodayCount,
       highestStreak,
       averageEstimatedDurationMinutes,
@@ -822,26 +733,45 @@ const TaskManager = () => {
 
   const openCreate = (mode: TaskType) => {
     setEditingTaskId(null);
-    setDraft(defaultDraft(mode));
+    const blank = defaultDraft(mode);
+    setDraft(blank);
+    setSavedDraft(blank);
     setShowAdvanced(false);
     setShowEditor(true);
   };
 
   const openEdit = (task: Task) => {
     setEditingTaskId(task.id);
-    setHasUserSelectedMode(true);
-    setActiveMode(normalizeTaskType(task.type));
-    setDraft(draftFromTask(task));
+    const current = draftFromTask(task);
+    setDraft(current);
+    setSavedDraft(current);
     setShowAdvanced(Boolean(task.description || task.tags.length || task.followUpDate || task.noteToAI || task.projectId));
     setShowEditor(true);
+  };
+
+  const removeWithUndo = (task: Task) => {
+    deleteTask(task.id);
+    toast({
+      title: `Removed “${task.title}”`,
+      action: (
+        <ToastAction altText="Undo remove" onClick={() => addTask(task)}>
+          Undo
+        </ToastAction>
+      ),
+    });
   };
 
   const closeEditor = () => {
     setShowEditor(false);
     setEditingTaskId(null);
     setShowAdvanced(false);
-    setDraft(defaultDraft(activeMode));
   };
+
+  const { isDiscardPromptOpen, requestClose, discardAndClose, keepEditing } = useUnsavedChangesGuard({
+    isOpen: showEditor,
+    isDirty: JSON.stringify(draft) !== JSON.stringify(savedDraft),
+    onClose: closeEditor,
+  });
 
   const appendTagToDraft = (tagName: string) => {
     const normalized = tagName.trim();
@@ -932,153 +862,172 @@ const TaskManager = () => {
   return (
     <div className="min-h-full bg-background p-4 sm:p-6 md:p-8">
       <div className="mx-auto max-w-6xl">
-        <div className="mb-6 overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
-          {/* This was a full-width gradient reading "Task + Habit Workspace"
-              over "Habits" over "Build repeatable routines with visible
-              streak momentum" — three lines naming the screen you are already
-              looking at, above the data. The strap line now reports where the
-              user actually stands, and the band is a third of the height. */}
-          <div className={`bg-gradient-to-r ${theme.glow} px-4 py-2.5 text-white sm:px-5`}>
-            <h1 className="text-lg font-semibold sm:text-xl">{theme.title}</h1>
-            <p className="mt-0.5 text-sm text-white/85">
-              {isTaskMode
-                ? modeStats.dueSoon > 0
-                  ? `${modeStats.dueSoon} due in the next three days.`
-                  : theme.subtitle
-                : modeStats.followThrough30d === null
-                  ? theme.subtitle
-                  : `${modeStats.completedTodayCount} of ${modeStats.total} done today · ${modeStats.followThrough30d}% follow-through this month.`}
+        <PageHeader
+          className="mb-6"
+          icon={ListChecks}
+          title={theme.title}
+          description={
+            isTaskMode
+              ? [
+                  modeStats.overdue > 0 ? `${modeStats.overdue} overdue` : '',
+                  modeStats.dueSoon > 0 ? `${modeStats.dueSoon} due in the next three days` : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ') || theme.subtitle
+              : modeStats.followThrough30d === null
+                ? theme.subtitle
+                : `${modeStats.completedTodayCount} of ${modeStats.total} done today · ${modeStats.followThrough30d}% follow-through over 30 days.`
+          }
+          actions={
+            <>
+              <div role="tablist" aria-label="Show" className="inline-flex rounded-lg border border-border bg-muted p-1">
+                {(['todo', 'habit'] as const).map((mode) => {
+                  const selected = activeMode === mode;
+                  return (
+                    <button
+                      key={mode}
+                      type="button"
+                      role="tab"
+                      aria-selected={selected}
+                      onClick={() => {
+                        hasChosenModeRef.current = true;
+                        setActiveMode(mode);
+                        setStatusFilter('all');
+                      }}
+                      className={`rounded-md px-4 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                        selected
+                          ? 'bg-card text-foreground shadow-sm'
+                          : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      {mode === 'todo' ? 'Tasks' : 'Habits'}
+                    </button>
+                  );
+                })}
+              </div>
+              <button
+                type="button"
+                onClick={() => openCreate(activeMode)}
+                className="inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              >
+                <Plus className="h-4 w-4" />
+                {isTaskMode ? 'New task' : 'New habit'}
+              </button>
+            </>
+          }
+        />
+
+        {(saveFailed || boardLoad === 'error') && (
+          <div
+            role="alert"
+            className="mb-6 flex flex-col gap-3 rounded-xl border border-warning/40 bg-warning/10 p-4 text-sm text-foreground sm:flex-row sm:items-center sm:justify-between"
+          >
+            <p>
+              {boardLoad === 'error'
+                ? 'Your tasks could not be loaded. Changes you make are kept on this device until they can be saved.'
+                : 'Your latest changes are not saved yet. They are kept on this device.'}
             </p>
-          </div>
-
-          <div className="flex flex-col gap-4 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-            <div className="inline-flex w-full max-w-[360px] rounded-2xl border border-slate-200 bg-slate-100 p-1 shadow-inner">
-              <button
-                type="button"
-                onClick={() => {
-                  setHasUserSelectedMode(true);
-                  setActiveMode('todo');
-                }}
-                className={`flex-1 rounded-xl px-3 py-2 text-sm font-semibold transition ${
-                  isTaskMode
-                    ? 'bg-gradient-to-r from-cyan-600 to-sky-600 text-white shadow'
-                    : 'text-slate-600 hover:bg-white/70'
-                }`}
-              >
-                Tasks
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setHasUserSelectedMode(true);
-                  setActiveMode('habit');
-                }}
-                className={`flex-1 rounded-xl px-3 py-2 text-sm font-semibold transition ${
-                  !isTaskMode
-                    ? 'bg-gradient-to-r from-fuchsia-600 to-violet-600 text-white shadow'
-                    : 'text-slate-600 hover:bg-white/70'
-                }`}
-              >
-                Habits
-              </button>
-            </div>
-
             <button
               type="button"
-              onClick={() => openCreate(activeMode)}
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:bg-primary/90"
+              onClick={() => void (boardLoad === 'error' ? loadTaskBoard(email) : flushTaskBoard())}
+              className="shrink-0 rounded-lg border border-border bg-card px-3 py-2 font-medium transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <Plus className="h-4 w-4" />
-              {isTaskMode ? 'New task' : 'New habit'}
+              Try again
             </button>
           </div>
-        </div>
+        )}
 
-        <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <div className={`rounded-xl border ${theme.cardBorder} bg-white p-4 shadow-sm`}>
-            <p className="text-xs uppercase tracking-wide text-slate-500">Visible {isTaskMode ? 'Tasks' : 'Habits'}</p>
-            <p className="mt-1 text-2xl font-semibold text-slate-900">{modeStats.total}</p>
+        {isTaskMode && boardLoad !== 'loading' && <NextUpCard />}
+
+        <div className="mb-6 grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
+          <div className={`rounded-xl border ${theme.cardBorder} bg-card p-3 shadow-sm sm:p-4`}>
+            <p className="text-xs uppercase tracking-wide text-muted-foreground">{isTaskMode ? 'Tasks' : 'Habits'}</p>
+            <p className="mt-1 text-xl font-semibold sm:text-2xl text-foreground">{modeStats.total}</p>
           </div>
           {isTaskMode ? (
-            <div className={`rounded-xl border ${theme.cardBorder} bg-white p-4 shadow-sm`}>
-              <p className="text-xs uppercase tracking-wide text-slate-500">Completed</p>
-              <p className="mt-1 text-2xl font-semibold text-emerald-700">{modeStats.completed}</p>
+            <div className={`rounded-xl border ${theme.cardBorder} bg-card p-3 shadow-sm sm:p-4`}>
+              <p className="text-xs uppercase tracking-wide text-muted-foreground">Completed</p>
+              <p className="mt-1 text-xl font-semibold sm:text-2xl text-success">{modeStats.completed}</p>
             </div>
           ) : (
-            <div className={`rounded-xl border ${theme.cardBorder} bg-white p-4 shadow-sm`}>
-              <p className="text-xs uppercase tracking-wide text-slate-500">Kept</p>
+            <div className={`rounded-xl border ${theme.cardBorder} bg-card p-3 shadow-sm sm:p-4`}>
+              <p className="text-xs uppercase tracking-wide text-muted-foreground">Kept</p>
               <p
                 className={`mt-1 text-2xl font-semibold ${
-                  (modeStats.followThrough30d ?? 0) >= 50 ? 'text-emerald-700' : 'text-amber-700'
+                  modeStats.followThrough30d === null
+                    ? 'text-foreground'
+                    : modeStats.followThrough30d >= 50
+                      ? 'text-success'
+                      : 'text-warning'
                 }`}
               >
                 {modeStats.followThrough30d === null ? '—' : `${modeStats.followThrough30d}%`}
               </p>
-              <p className="text-xs text-slate-500">last 30 days</p>
+              <p className="text-xs text-muted-foreground">last 30 days</p>
             </div>
           )}
           {isTaskMode ? (
-            <div className={`rounded-xl border ${theme.cardBorder} bg-white p-4 shadow-sm`}>
-              <p className="text-xs uppercase tracking-wide text-slate-500">Due within 3 days</p>
-              <p className="mt-1 text-2xl font-semibold text-amber-700">{modeStats.dueSoon}</p>
+            <div className={`rounded-xl border ${theme.cardBorder} bg-card p-3 shadow-sm sm:p-4`}>
+              <p className="text-xs uppercase tracking-wide text-muted-foreground">Due within 3 days</p>
+              <p className={`mt-1 text-2xl font-semibold ${modeStats.dueSoon > 0 ? 'text-warning' : 'text-foreground'}`}>{modeStats.dueSoon}</p>
             </div>
           ) : (
-            <div className={`rounded-xl border ${theme.cardBorder} bg-white p-4 shadow-sm`}>
-              <p className="text-xs uppercase tracking-wide text-slate-500">Done today</p>
-              <p className="mt-1 text-2xl font-semibold text-fuchsia-700">{modeStats.completedTodayCount}</p>
+            <div className={`rounded-xl border ${theme.cardBorder} bg-card p-3 shadow-sm sm:p-4`}>
+              <p className="text-xs uppercase tracking-wide text-muted-foreground">Done today</p>
+              <p className="mt-1 text-xl font-semibold sm:text-2xl text-foreground">{modeStats.completedTodayCount}</p>
             </div>
           )}
           {isTaskMode ? (
-            <div className={`rounded-xl border ${theme.cardBorder} bg-white p-4 shadow-sm`}>
-              <p className="text-xs uppercase tracking-wide text-slate-500">Average effort</p>
-              <p className="mt-1 text-2xl font-semibold text-cyan-700">{formatDuration(modeStats.averageEstimatedDurationMinutes)}</p>
+            <div className={`rounded-xl border ${theme.cardBorder} bg-card p-3 shadow-sm sm:p-4`}>
+              <p className="text-xs uppercase tracking-wide text-muted-foreground">Average effort</p>
+              <p className="mt-1 text-xl font-semibold sm:text-2xl text-foreground">{formatDuration(modeStats.averageEstimatedDurationMinutes)}</p>
             </div>
           ) : (
-            <div className={`rounded-xl border ${theme.cardBorder} bg-white p-4 shadow-sm`}>
-              <p className="text-xs uppercase tracking-wide text-slate-500">Best streak</p>
-              <p className="mt-1 text-2xl font-semibold text-violet-700">{modeStats.highestStreak}</p>
+            <div className={`rounded-xl border ${theme.cardBorder} bg-card p-3 shadow-sm sm:p-4`}>
+              <p className="text-xs uppercase tracking-wide text-muted-foreground">Best streak</p>
+              <p className="mt-1 text-xl font-semibold sm:text-2xl text-foreground">{modeStats.highestStreak}</p>
             </div>
           )}
         </div>
 
-        {!isTaskMode && (
+        {!isTaskMode && modeStats.total > 0 && (
           <div className="mb-6 grid grid-cols-1 gap-4 xl:grid-cols-[1.35fr_1fr]">
-            <div className={`rounded-2xl border ${theme.cardBorder} bg-white p-4 shadow-sm`}>
+            <div className={`rounded-2xl border ${theme.cardBorder} bg-card p-4 shadow-sm`}>
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <p className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Every day, at a glance</p>
-                  <h2 className="mt-1 text-lg font-semibold text-slate-900">Your streaks</h2>
-                  <p className="mt-1 text-sm text-slate-500">{habitTrendSnapshot.contributionRangeLabel}</p>
+                  <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Every day, at a glance</p>
+                  <h2 className="mt-1 text-lg font-semibold text-foreground">Your streaks</h2>
+                  <p className="mt-1 text-sm text-muted-foreground">{habitTrendSnapshot.contributionRangeLabel}</p>
                 </div>
 
                 <div className="grid grid-cols-3 gap-2 text-right">
-                  <div className="rounded-lg border border-emerald-100 bg-emerald-50 px-2.5 py-1.5">
-                    <p className="text-[10px] uppercase tracking-wide text-emerald-700">Right now</p>
-                    <p className="text-sm font-semibold text-emerald-800">{habitTrendSnapshot.currentRun}d</p>
+                  <div className="rounded-lg border border-border bg-success/10 px-2.5 py-1.5">
+                    <p className="text-[10px] uppercase tracking-wide text-success">Right now</p>
+                    <p className="text-sm font-semibold text-foreground">{habitTrendSnapshot.currentRun}d</p>
                   </div>
-                  <div className="rounded-lg border border-violet-100 bg-violet-50 px-2.5 py-1.5">
-                    <p className="text-[10px] uppercase tracking-wide text-violet-700">Best ever</p>
-                    <p className="text-sm font-semibold text-violet-800">{habitTrendSnapshot.longestRun}d</p>
+                  <div className="rounded-lg border border-border bg-primary/10 px-2.5 py-1.5">
+                    <p className="text-[10px] uppercase tracking-wide text-primary">Best ever</p>
+                    <p className="text-sm font-semibold text-foreground">{habitTrendSnapshot.longestRun}d</p>
                   </div>
-                  <div className="rounded-lg border border-sky-100 bg-sky-50 px-2.5 py-1.5">
-                    <p className="text-[10px] uppercase tracking-wide text-sky-700">Days active</p>
-                    <p className="text-sm font-semibold text-sky-800">{habitTrendSnapshot.activeDays}</p>
+                  <div className="rounded-lg border border-border bg-muted px-2.5 py-1.5">
+                    <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Days active</p>
+                    <p className="text-sm font-semibold text-foreground">{habitTrendSnapshot.activeDays}</p>
                   </div>
                 </div>
               </div>
 
               <div className="mt-4 overflow-x-auto pb-2">
-                <div className="min-w-[700px]">
+                <div className="min-w-[410px]">
                   <div className="mb-2 flex pl-8">
                     {habitTrendSnapshot.contributionMonthLabels.map((label, index) => (
-                      <div key={`month-${index}`} className="w-[16px] text-[10px] text-slate-500">
+                      <div key={`month-${index}`} className="w-[16px] text-[10px] text-muted-foreground">
                         {label}
                       </div>
                     ))}
                   </div>
 
                   <div className="flex gap-2">
-                    <div className="flex flex-col justify-between py-[1px] text-[10px] text-slate-400">
+                    <div className="flex flex-col justify-between py-[1px] text-[10px] text-muted-foreground/80">
                       <span>Sun</span>
                       <span>Tue</span>
                       <span>Thu</span>
@@ -1092,12 +1041,12 @@ const TaskManager = () => {
                             const levelClass = !cell.inRange
                               ? 'border-transparent bg-transparent'
                               : cell.level === 0
-                                ? 'border-emerald-100 bg-emerald-50'
+                                ? 'border-border bg-muted'
                                 : cell.level === 1
-                                  ? 'border-emerald-200 bg-emerald-200'
+                                  ? 'border-transparent bg-success/35'
                                   : cell.level === 2
-                                    ? 'border-emerald-400 bg-emerald-400'
-                                    : 'border-emerald-700 bg-emerald-700';
+                                    ? 'border-transparent bg-success/65'
+                                    : 'border-transparent bg-success';
 
                             const title = cell.inRange
                               ? `${cell.label}: ${cell.count} habit${cell.count === 1 ? '' : 's'} completed`
@@ -1118,82 +1067,98 @@ const TaskManager = () => {
                 </div>
               </div>
 
-              <div className="mt-3 flex items-center gap-1 text-[11px] text-slate-500">
+              <div className="mt-3 flex items-center gap-1 text-[11px] text-muted-foreground">
                 <span>Less</span>
-                <span className="h-3 w-3 rounded-sm border border-emerald-100 bg-emerald-50" />
-                <span className="h-3 w-3 rounded-sm border border-emerald-200 bg-emerald-200" />
-                <span className="h-3 w-3 rounded-sm border border-emerald-400 bg-emerald-400" />
-                <span className="h-3 w-3 rounded-sm border border-emerald-700 bg-emerald-700" />
+                <span className="h-3 w-3 rounded-sm border border-border bg-muted" />
+                <span className="h-3 w-3 rounded-sm bg-success/35" />
+                <span className="h-3 w-3 rounded-sm bg-success/65" />
+                <span className="h-3 w-3 rounded-sm bg-success" />
                 <span>More</span>
-                <span className="ml-2 text-slate-400">
+                <span className="ml-2 text-muted-foreground/80">
                   Peak day: {habitTrendSnapshot.maxContributionCount} habit{habitTrendSnapshot.maxContributionCount === 1 ? '' : 's'}
                 </span>
               </div>
             </div>
 
-            <div className={`rounded-2xl border ${theme.cardBorder} bg-white p-4 shadow-sm`}>
-              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">How it is trending</p>
-              <h2 className="mt-1 text-lg font-semibold text-slate-900">Kept per day</h2>
-              <p className="mt-1 text-sm text-slate-500">Last {HABIT_LINE_WINDOW_DAYS} days of completed habits</p>
+            <div className={`rounded-2xl border ${theme.cardBorder} bg-card p-4 shadow-sm`}>
+              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">How it is trending</p>
+              <h2 className="mt-1 text-lg font-semibold text-foreground">Kept per day</h2>
+              <p className="mt-1 text-sm text-muted-foreground">Last {HABIT_LINE_WINDOW_DAYS} days of completed habits</p>
 
               <div className="mt-3 h-56 w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart data={habitTrendSnapshot.dailySeries} margin={{ top: 12, right: 10, left: -14, bottom: 8 }}>
-                    <CartesianGrid stroke="#E2E8F0" strokeDasharray="3 3" />
+                    <CartesianGrid stroke="hsl(var(--border))" strokeDasharray="3 3" />
                     <XAxis
                       dataKey="dateKey"
-                      tick={{ fontSize: 11, fill: '#64748B' }}
+                      tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }}
                       tickFormatter={(value: string, index: number) => (index % 5 === 0 ? formatSeriesTick(value) : '')}
                     />
-                    <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#64748B' }} />
+                    <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} />
                     <RechartsTooltip
                       labelFormatter={(value: string) => formatSeriesTick(value)}
                       formatter={(value: number | string) => [`${value}`, 'Habits done']}
                       contentStyle={{
                         borderRadius: '10px',
-                        border: '1px solid #D1FAE5',
-                        backgroundColor: 'rgba(255,255,255,0.98)',
+                        border: '1px solid hsl(var(--border))',
+                        backgroundColor: 'hsl(var(--popover))',
+                        color: 'hsl(var(--popover-foreground))',
                         fontSize: '12px',
                       }}
                     />
                     <Line
                       type="monotone"
                       dataKey="completedHabits"
-                      stroke="#047857"
+                      stroke="hsl(var(--success))"
                       strokeWidth={2.5}
                       dot={false}
-                      activeDot={{ r: 4, fill: '#047857' }}
+                      activeDot={{ r: 4, fill: 'hsl(var(--success))' }}
                     />
                   </LineChart>
                 </ResponsiveContainer>
               </div>
 
-              <p className="mt-3 text-xs text-slate-500">
+              <p className="mt-3 text-xs text-muted-foreground">
                 Streaks make themselves. A day you showed up makes the next one easier.
               </p>
             </div>
           </div>
         )}
 
-        <div className="mb-6 flex flex-col gap-3 rounded-xl border border-border bg-card p-4 shadow-sm sm:flex-row sm:items-center sm:gap-4">
-          <div className="flex items-center gap-2 text-slate-500">
+        <QuickAddBar type={activeMode} />
+
+        {modeStats.total > 0 && (
+        <div className="mb-6 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card p-3 shadow-sm sm:gap-4 sm:p-4">
+          <div className="hidden items-center gap-2 text-muted-foreground sm:flex">
             <ListTodo className="h-4 w-4" />
-            <span className="text-sm font-medium">Filtered</span>
+            <span className="text-sm font-medium">Filter</span>
           </div>
           <select
+            aria-label="Filter by status"
             value={statusFilter}
             onChange={(event) => setStatusFilter(event.target.value as 'all' | TaskStatus)}
-            className="rounded-lg border border-[#DBE6F5] bg-[#F8FBFF] px-3 py-2 text-sm"
+            className="min-w-0 flex-1 rounded-lg sm:flex-none border border-input bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <option value="all">All statuses</option>
-            <option value="todo">Todo</option>
-            <option value="in-progress">In progress</option>
-            <option value="completed">Completed</option>
+            {isTaskMode ? (
+              <>
+                <option value="all">All statuses</option>
+                <option value="todo">To do</option>
+                <option value="in-progress">In progress</option>
+                <option value="completed">Done</option>
+              </>
+            ) : (
+              <>
+                <option value="all">All habits</option>
+                <option value="in-progress">Left today</option>
+                <option value="completed">Done today</option>
+              </>
+            )}
           </select>
           <select
+            aria-label="Filter by priority"
             value={priorityFilter}
             onChange={(event) => setPriorityFilter(event.target.value as 'all' | TaskPriority)}
-            className="rounded-lg border border-[#DBE6F5] bg-[#F8FBFF] px-3 py-2 text-sm"
+            className="min-w-0 flex-1 rounded-lg sm:flex-none border border-input bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <option value="all">All priorities</option>
             <option value="low">Low</option>
@@ -1201,23 +1166,61 @@ const TaskManager = () => {
             <option value="high">High</option>
           </select>
         </div>
+        )}
 
-        {filteredTasks.length === 0 ? (
-          <div className={`rounded-2xl border border-dashed ${theme.cardBorder} bg-white/80 p-10 text-center`}>
-            <p className="text-lg font-semibold text-slate-700">No {isTaskMode ? 'tasks' : 'habits'} in this view</p>
-            <p className="mt-1 text-sm text-slate-500">
-              {isTaskMode
-                ? 'Create a focused task with a due date and priority.'
-                : 'Start with a repeatable habit and edit it as your routine evolves.'}
-            </p>
-            <button
-              type="button"
-              onClick={() => openCreate(activeMode)}
-              className="mt-4 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-            >
-              Create {isTaskMode ? 'Task' : 'Habit'}
-            </button>
+        {boardLoad === 'loading' && tasks.length === 0 ? (
+          <div className="space-y-3" aria-busy="true" aria-label="Loading your tasks">
+            {[0, 1, 2].map((row) => (
+              <Skeleton key={row} className="h-24 rounded-2xl" />
+            ))}
           </div>
+        ) : modeStats.total === 0 ? (
+          <EmptyState
+            icon={isTaskMode ? ListTodo : Repeat}
+            title={isTaskMode ? 'No tasks yet' : 'No habits yet'}
+            description={
+              isTaskMode
+                ? 'Write down the next thing you need to do. A title is enough.'
+                : 'Pick something small enough to do every day, then tick it off here.'
+            }
+            action={
+              <div className="flex flex-wrap justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => openCreate(activeMode)}
+                  className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                >
+                  {isTaskMode ? 'Add a task' : 'Add a habit'}
+                </button>
+                {!isTaskMode && (
+                  <button
+                    type="button"
+                    onClick={addStarterHabits}
+                    className="rounded-lg border border-border bg-card px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    Start with two examples
+                  </button>
+                )}
+              </div>
+            }
+          />
+        ) : filteredTasks.length === 0 ? (
+          <EmptyState
+            icon={ListTodo}
+            title="Nothing matches these filters"
+            action={
+              <button
+                type="button"
+                onClick={() => {
+                  setStatusFilter('all');
+                  setPriorityFilter('all');
+                }}
+                className="rounded-lg border border-border bg-card px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Clear filters
+              </button>
+            }
+          />
         ) : (
           <div className="space-y-3">
             {filteredTasks.map((task) => {
@@ -1225,50 +1228,65 @@ const TaskManager = () => {
               const completedToday = taskType === 'habit' && isCompletedToday(task);
               const isSampleHabit = taskType === 'habit' && task.tags.some((tag) => tag.toLowerCase() === 'sample');
               return (
-                <div key={task.id} className={`rounded-2xl border ${theme.cardBorder} bg-white p-4 shadow-sm transition hover:shadow-md`}>
+                <div key={task.id} className={`rounded-2xl border ${theme.cardBorder} bg-card p-4 shadow-sm transition hover:shadow-md`}>
                   <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
-                    <div className="flex-1">
+                    <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="text-lg font-semibold text-slate-900">{task.title}</h3>
+                        <h3
+                          className={`min-w-0 break-words text-lg font-semibold ${
+                            taskType === 'todo' && task.status === 'completed'
+                              ? 'text-muted-foreground line-through'
+                              : 'text-foreground'
+                          }`}
+                        >
+                          {task.title}
+                        </h3>
                         {isSampleHabit && (
-                          <span className="rounded-full bg-violet-100 px-2.5 py-1 text-xs font-medium text-violet-700">Sample habit</span>
+                          <span className="rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">Sample habit</span>
                         )}
                         <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${priorityStyles[task.priority]}`}>
-                          {task.priority}
-                        </span>
-                        <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${statusStyles[task.status]}`}>
-                          {task.status}
+                          {priorityLabels[task.priority]}
                         </span>
                       </div>
 
-                      {task.description && <p className="mt-2 text-sm text-slate-600">{task.description}</p>}
+                      {task.description && <p className="mt-2 text-sm text-muted-foreground">{task.description}</p>}
 
-                      <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-600">
-                        <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1">
+                      <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1">
                           <Flag className="h-3.5 w-3.5" />
-                          {formatDuration(task.timeSpent)} / {formatDuration(task.estimatedDuration)}
+                          {task.timeSpent > 0
+                            ? `${formatDuration(task.timeSpent)} of ${formatDuration(task.estimatedDuration)}`
+                            : `About ${formatDuration(task.estimatedDuration)}`}
                         </span>
 
                         {task.projectId && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-cyan-50 px-2.5 py-1 text-cyan-700">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-1 text-primary">
                             <Target className="h-3.5 w-3.5" />
-                            Project: {projectNameById.get(task.projectId) || task.projectId}
+                            {projectNameById.get(task.projectId) || 'Project'}
                           </span>
                         )}
 
                         {taskType === 'todo' ? (
                           <>
-                            <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1">
-                              <CalendarDays className="h-3.5 w-3.5" />
-                              Deadline: {formatDate(task.deadline)}
-                            </span>
-                            <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1">
-                              <Target className="h-3.5 w-3.5" />
-                              Follow-up: {formatDate(task.followUpDate)}
-                            </span>
+                            {task.deadline && (
+                              <span
+                                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 ${
+                                  isOverdue(task) ? 'bg-destructive/10 font-medium text-destructive' : 'bg-muted'
+                                }`}
+                              >
+                                <CalendarDays className="h-3.5 w-3.5" />
+                                {isOverdue(task) ? 'Overdue since' : 'Due'} {formatDate(task.deadline)}
+                              </span>
+                            )}
+                            {task.followUpDate && (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1">
+                                <Target className="h-3.5 w-3.5" />
+                                Follow up {formatDate(task.followUpDate)}
+                              </span>
+                            )}
                           </>
                         ) : (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-fuchsia-100 px-2.5 py-1 text-fuchsia-700">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-1 text-primary">
                             <Repeat className="h-3.5 w-3.5" />
                             Streak {task.currentStreak}/{task.streakTarget || 1}
                           </span>
@@ -1278,33 +1296,39 @@ const TaskManager = () => {
                       {task.tags.length > 0 && (
                         <div className="mt-3 flex flex-wrap gap-2">
                           {task.tags.map((tagValue) => (
-                            <span key={`${task.id}-${tagValue}`} className="rounded-full bg-slate-100 px-2.5 py-1 text-xs text-slate-600">
+                            <span key={`${task.id}-${tagValue}`} className="rounded-full bg-muted px-2.5 py-1 text-xs text-muted-foreground">
                               {tagValue}
                             </span>
                           ))}
                         </div>
                       )}
 
+                      {taskType === 'todo' && <TaskSteps task={task} />}
+
                       {task.noteToAI && (
                         <div className="mt-3 rounded-xl border border-primary/20 bg-accent p-3 text-xs text-muted-foreground">
-                          <p className="inline-flex items-center gap-1 font-medium text-slate-700">
-                            <Sparkles className="h-3.5 w-3.5 text-violet-600" />
-                            Note To AI
+                          <p className="inline-flex items-center gap-1 font-medium text-foreground">
+                            <Sparkles className="h-3.5 w-3.5 text-primary" />
+                            Note for your alter ego
                           </p>
                           <p className="mt-1 whitespace-pre-wrap">{task.noteToAI}</p>
                         </div>
                       )}
                     </div>
 
-                    <div className="flex flex-row flex-wrap items-center gap-2 md:w-[230px] md:justify-end">
+                    <div className="flex flex-wrap items-center gap-2 md:shrink-0 md:flex-nowrap md:justify-end">
                       {taskType === 'habit' ? (
                         <button
                           type="button"
-                          onClick={() => toggleTaskCompletion(task.id)}
+                          aria-pressed={completedToday}
+                          onClick={(event) => {
+                            if (!completedToday) celebrate(event.currentTarget);
+                            toggleTaskCompletion(task.id);
+                          }}
                           className={`inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm font-medium transition ${
                             completedToday
-                              ? 'bg-emerald-600 text-white hover:bg-emerald-500'
-                              : 'bg-fuchsia-600 text-white hover:bg-fuchsia-500'
+                              ? 'bg-success text-success-foreground hover:bg-success/90'
+                              : 'bg-primary text-primary-foreground hover:bg-primary/90'
                           }`}
                         >
                           <Check className="h-4 w-4" />
@@ -1313,11 +1337,14 @@ const TaskManager = () => {
                       ) : (
                         <button
                           type="button"
-                          onClick={() => toggleTaskCompletion(task.id)}
+                          onClick={(event) => {
+                            if (task.status !== 'completed') celebrate(event.currentTarget);
+                            toggleTaskCompletion(task.id);
+                          }}
                           className={`inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm font-medium transition ${
                             task.status === 'completed'
-                              ? 'bg-slate-600 text-white hover:bg-slate-500'
-                              : 'bg-emerald-600 text-white hover:bg-emerald-500'
+                              ? 'border border-border bg-card text-foreground hover:bg-accent'
+                              : 'bg-success text-success-foreground hover:bg-success/90'
                           }`}
                         >
                           <CheckCircle2 className="h-4 w-4" />
@@ -1327,32 +1354,37 @@ const TaskManager = () => {
 
                       {taskType === 'todo' && (
                         <select
+                          aria-label={`Status of ${task.title}`}
                           value={task.status}
                           onChange={(event) => updateTaskStatus(task.id, event.target.value as TaskStatus)}
-                          className="rounded-lg border border-[#DBE6F5] bg-[#F8FBFF] px-3 py-2 text-sm"
+                          className="hidden min-w-[7.5rem] flex-1 rounded-lg sm:block md:flex-none border border-input bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
-                          <option value="todo">Todo</option>
+                          <option value="todo">To do</option>
                           <option value="in-progress">In progress</option>
-                          <option value="completed">Completed</option>
+                          <option value="completed">Done</option>
                         </select>
                       )}
+
+                      {taskType === 'todo' && task.status !== 'completed' && <TaskTimerButtons task={task} />}
 
                       <button
                         type="button"
                         onClick={() => openEdit(task)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-100"
+                        aria-label={`Edit ${task.title}`}
+                        title="Edit"
+                        className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground transition hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         <Edit3 className="h-4 w-4" />
-                        Edit
                       </button>
 
                       <button
                         type="button"
-                        onClick={() => deleteTask(task.id)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-medium text-rose-700 transition hover:bg-rose-100"
+                        onClick={() => removeWithUndo(task)}
+                        aria-label={`Remove ${task.title}`}
+                        title="Remove"
+                        className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         <Trash2 className="h-4 w-4" />
-                        Remove
                       </button>
                     </div>
                   </div>
@@ -1362,33 +1394,36 @@ const TaskManager = () => {
           </div>
         )}
 
-        {showEditor && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-0 sm:p-4">
-            <div className="flex h-[100dvh] w-full flex-col overflow-hidden rounded-none border border-border bg-card shadow-2xl sm:h-auto sm:max-h-[92dvh] sm:max-w-2xl sm:rounded-2xl">
+        <Dialog open={showEditor} onOpenChange={(open) => !open && (isDiscardPromptOpen ? keepEditing() : requestClose())}>
+          <DialogContent
+            onInteractOutside={(event) => event.preventDefault()}
+            className="flex h-[100dvh] max-w-none flex-col gap-0 overflow-hidden rounded-none border-border bg-card p-0 shadow-2xl sm:h-auto sm:max-h-[92dvh] sm:max-w-2xl sm:rounded-2xl"
+          >
               <div className="border-b border-border px-5 py-4 sm:px-6">
-                <h2 className="text-xl font-semibold text-slate-900">{editingTaskId ? 'Edit' : 'Create'} {draft.type === 'todo' ? 'Task' : 'Habit'}</h2>
-                <p className="mt-1 text-sm text-slate-500">
-                  Keep it minimal now, then expand advanced details only if needed.
-                </p>
+                <DialogTitle className="text-xl">
+                  {editingTaskId ? 'Edit' : 'New'} {draft.type === 'todo' ? 'task' : 'habit'}
+                </DialogTitle>
+                <DialogDescription className="mt-1">A title is enough. Add the rest now or later.</DialogDescription>
               </div>
 
               <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
                 <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4 sm:px-6">
-                  <label className="block space-y-1 text-sm text-slate-700">
+                  <label className="block space-y-1 text-sm text-foreground">
                     <span className="font-medium">Title</span>
                     <input
                       type="text"
                       value={draft.title}
                       onChange={(event) => setDraft((prev) => ({ ...prev, title: event.target.value }))}
                       className="w-full rounded-lg border border-input bg-background px-3 py-2 focus:outline-none focus:ring-2 focus:ring-ring"
-                      placeholder={draft.type === 'todo' ? 'Ship onboarding popup UX' : 'Evening reflection check-in'}
+                      placeholder={draft.type === 'todo' ? 'Send the invoice to Acme' : 'Evening reflection check-in'}
                       required
+                      autoFocus
                     />
                   </label>
 
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     {draft.type === 'todo' ? (
-                      <label className="space-y-1 text-sm text-slate-700">
+                      <label className="space-y-1 text-sm text-foreground">
                         <span className="font-medium">Priority</span>
                         <select
                           value={draft.priority}
@@ -1401,8 +1436,8 @@ const TaskManager = () => {
                         </select>
                       </label>
                     ) : (
-                      <label className="space-y-1 text-sm text-slate-700">
-                        <span className="font-medium">Streak Target (days)</span>
+                      <label className="space-y-1 text-sm text-foreground">
+                        <span className="font-medium">Streak target (days)</span>
                         <input
                           type="number"
                           min={1}
@@ -1413,8 +1448,8 @@ const TaskManager = () => {
                       </label>
                     )}
 
-                    <label className="space-y-1 text-sm text-slate-700">
-                      <span className="font-medium">Estimated Duration (h + m)</span>
+                    <label className="space-y-1 text-sm text-foreground">
+                      <span className="font-medium">Estimated time (minutes)</span>
                       <input
                         type="number"
                         min={0}
@@ -1422,10 +1457,10 @@ const TaskManager = () => {
                         onChange={(event) => setDraft((prev) => ({ ...prev, estimatedDuration: Number(event.target.value) || 0 }))}
                         className="w-full rounded-lg border border-input bg-background px-3 py-2 focus:outline-none focus:ring-2 focus:ring-ring"
                       />
-                      <p className="text-xs text-slate-500">Preview: {formatDuration(draft.estimatedDuration)}</p>
+                      <p className="text-xs text-muted-foreground">{formatDuration(draft.estimatedDuration)}</p>
                     </label>
 
-                    <label className="space-y-1 text-sm text-slate-700 sm:col-span-2">
+                    <label className="space-y-1 text-sm text-foreground sm:col-span-2">
                       <span className="font-medium">Project</span>
                       <select
                         value={draft.projectId}
@@ -1440,13 +1475,13 @@ const TaskManager = () => {
                         ))}
                       </select>
                       {loadingTaskMeta && (
-                        <p className="text-xs text-slate-500">Loading projects and tags...</p>
+                        <p className="text-xs text-muted-foreground">Loading projects and tags…</p>
                       )}
                     </label>
                   </div>
 
                   {draft.type === 'todo' && (
-                    <label className="block space-y-1 text-sm text-slate-700">
+                    <label className="block space-y-1 text-sm text-foreground">
                       <span className="font-medium">Deadline</span>
                       <input
                         type="date"
@@ -1460,26 +1495,26 @@ const TaskManager = () => {
                   <button
                     type="button"
                     onClick={() => setShowAdvanced((prev) => !prev)}
-                    className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-100"
+                    className="rounded-lg border border-border bg-muted px-3 py-2 text-xs font-medium text-foreground transition hover:bg-accent"
                   >
                     {showAdvanced ? 'Hide extra fields' : 'More fields'}
                   </button>
 
                   {showAdvanced && (
-                    <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
-                      <label className="block space-y-1 text-sm text-slate-700">
+                    <div className="space-y-4 rounded-xl border border-border bg-muted p-4">
+                      <label className="block space-y-1 text-sm text-foreground">
                         <span className="font-medium">Description</span>
                         <textarea
                           value={draft.description}
                           onChange={(event) => setDraft((prev) => ({ ...prev, description: event.target.value }))}
                           className="w-full rounded-lg border border-input bg-background px-3 py-2 focus:outline-none focus:ring-2 focus:ring-ring"
                           rows={3}
-                          placeholder="Optional implementation detail"
+                          placeholder="What done looks like"
                         />
                       </label>
 
                       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                        <label className="space-y-1 text-sm text-slate-700">
+                        <label className="space-y-1 text-sm text-foreground">
                           <span className="font-medium">Tags</span>
                           <input
                             type="text"
@@ -1501,7 +1536,7 @@ const TaskManager = () => {
                                   key={tag.id}
                                   type="button"
                                   onClick={() => appendTagToDraft(tag.name)}
-                                  className="rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] text-slate-600 hover:bg-slate-100"
+                                  className="rounded-full border border-border bg-card px-2.5 py-1 text-[11px] text-muted-foreground hover:bg-accent"
                                 >
                                   {tag.name}
                                 </button>
@@ -1510,8 +1545,8 @@ const TaskManager = () => {
                           )}
                         </label>
 
-                        <label className="space-y-1 text-sm text-slate-700">
-                          <span className="font-medium">Follow-up Date</span>
+                        <label className="space-y-1 text-sm text-foreground">
+                          <span className="font-medium">Follow-up date</span>
                           <input
                             type="date"
                             value={draft.followUpDate}
@@ -1522,56 +1557,82 @@ const TaskManager = () => {
                       </div>
 
                       {draft.type === 'todo' && (
-                        <label className="block space-y-1 text-sm text-slate-700">
+                        <label className="block space-y-1 text-sm text-foreground">
                           <span className="font-medium">Status</span>
                           <select
                             value={draft.status}
                             onChange={(event) => setDraft((prev) => ({ ...prev, status: event.target.value as TaskStatus }))}
                             className="w-full rounded-lg border border-input bg-background px-3 py-2 focus:outline-none focus:ring-2 focus:ring-ring"
                           >
-                            <option value="todo">Todo</option>
+                            <option value="todo">To do</option>
                             <option value="in-progress">In progress</option>
-                            <option value="completed">Completed</option>
+                            <option value="completed">Done</option>
                           </select>
                         </label>
                       )}
 
-                      <label className="block space-y-1 text-sm text-slate-700">
+                      <label className="block space-y-1 text-sm text-foreground">
                         <span className="inline-flex items-center gap-1 font-medium">
-                          <Sparkles className="h-4 w-4 text-violet-600" />
-                          Note To AI
+                          <Sparkles className="h-4 w-4 text-primary" />
+                          Note for your alter ego
                         </span>
                         <textarea
                           value={draft.noteToAI}
                           onChange={(event) => setDraft((prev) => ({ ...prev, noteToAI: event.target.value }))}
                           className="w-full rounded-lg border border-primary/20 bg-accent px-3 py-2 text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                           rows={3}
-                          placeholder="Optional context to steer AI assistance"
+                          placeholder="Anything it should know when it helps with this"
                         />
                       </label>
                     </div>
                   )}
                 </div>
 
-                <div className="flex flex-col-reverse gap-2 border-t border-border bg-card px-5 py-3 sm:flex-row sm:justify-end sm:px-6">
-                  <button
-                    type="button"
-                    onClick={closeEditor}
-                    className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                {isDiscardPromptOpen ? (
+                  <div
+                    role="alertdialog"
+                    aria-label="Discard changes?"
+                    className="flex flex-col gap-3 border-t border-border bg-warning/10 px-5 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6"
                   >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-                  >
-                    {editingTaskId ? 'Save' : 'Save'}
-                  </button>
-                </div>
+                    <p className="text-sm font-medium text-foreground">Discard what you have typed?</p>
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={discardAndClose}
+                        className="rounded-lg px-4 py-2 text-sm font-medium text-destructive hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        Discard
+                      </button>
+                      <button
+                        type="button"
+                        autoFocus
+                        onClick={keepEditing}
+                        className="rounded-lg border border-border bg-card px-4 py-2 text-sm font-medium text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        Keep editing
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-col-reverse gap-2 border-t border-border bg-card px-5 py-3 sm:flex-row sm:justify-end sm:px-6">
+                    <button
+                      type="button"
+                      onClick={requestClose}
+                      className="rounded-lg border border-border px-4 py-2 text-sm font-medium text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                    >
+                      {editingTaskId ? 'Save changes' : draft.type === 'todo' ? 'Add task' : 'Add habit'}
+                    </button>
+                  </div>
+                )}
               </form>
-            </div>
-          </div>
-        )}
+          </DialogContent>
+        </Dialog>
       </div>
     </div>
   );

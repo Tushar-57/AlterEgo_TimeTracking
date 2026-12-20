@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Message, PlannerData, UserRole, Answer, Goal, Mentor, ChatBubbleProps } from './utils/onboardingUtils';
 import { ChatContainer } from './UI/ChatContainer';
@@ -7,10 +7,9 @@ import StepGoals from './goals/StepGoals';
 import Personalization from './introduction/Personalization';
 import StepPlanner from './planner/StepPlanner';
 import ProgressBar from './UI/ProgressBar';
-import { createMessage } from './utils/onboardingUtils';
+import { browserTimeZone, createMessage } from './utils/onboardingUtils';
 import StepMentor from './Mentor/MentorComponent';
 import LoadingScreen from './loading/LoadingScreen';
-import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 
 interface ChatOnboardingProps {
@@ -25,7 +24,6 @@ interface ChatOnboardingProps {
 
 const ChatOnboarding: React.FC<ChatOnboardingProps> = ({ onComplete }) => {
   const { token } = useAuth();
-  const messagesEndRef = useRef<HTMLDivElement>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [isTyping, setIsTyping] = useState(false);
   const [currentStep, setCurrentStep] = useState<'intro' | 'role' | 'personalization' | 'goals' | 'planner' | 'mentor' | 'complete'>('intro');
@@ -39,7 +37,7 @@ const ChatOnboarding: React.FC<ChatOnboardingProps> = ({ onComplete }) => {
       workHours: { start: '09:00', end: '17:00' },
       dndHours: { start: '22:00', end: '08:00' },
       checkIn: { preferredTime: '09:00', frequency: 'daily' },
-      timezone: 'America/New_York',
+      timezone: browserTimeZone(),
     },
     notifications: {
       remindersEnabled: true,
@@ -49,15 +47,13 @@ const ChatOnboarding: React.FC<ChatOnboardingProps> = ({ onComplete }) => {
       taskManagementSync: false,
     },
   });
-  const [isLoading, setIsLoading] = useState(false); // Add loading state
-  const navigate = useNavigate(); // Initialize navigate
+  const [isLoading, setIsLoading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [pendingMentor, setPendingMentor] = useState<Mentor | null>(null);
   // StepPlanner writes ChatBubbleProps-shaped entries here. The value is
   // deliberately not destructured: nothing reads this history back.
   const [, setChatHistory] = useState<ChatBubbleProps[]>([]);
-
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
 
   const addMessage = (content: string | React.ReactNode, sender: 'user' | 'assistant', delay = 0) => {
     return new Promise<void>((resolve) => {
@@ -88,7 +84,7 @@ const ChatOnboarding: React.FC<ChatOnboardingProps> = ({ onComplete }) => {
     await addMessage(
       <div className="flex items-center gap-2">
         <span>I'm currently a</span>
-        <span className="bg-blue-100 text-blue-800 px-2 py-1 rounded-full text-sm">{role}</span>
+        <span className="rounded-full bg-primary-foreground/20 px-2 py-1 text-sm text-primary-foreground">{role}</span>
       </div>,
       'user'
     );
@@ -108,7 +104,7 @@ const ChatOnboarding: React.FC<ChatOnboardingProps> = ({ onComplete }) => {
       <div className="flex flex-col gap-2">
         <span>My priorities are:</span>
         {answers.map((answer) => (
-          <div key={answer.id} className="bg-blue-100 text-blue-800 px-2 py-1 rounded-full text-sm">
+          <div key={answer.id} className="rounded-full bg-primary-foreground/20 px-2 py-1 text-sm text-primary-foreground">
             <span className="font-semibold">{answer.answer}</span>: {answer.description}
           </div>
         ))}
@@ -137,7 +133,7 @@ const ChatOnboarding: React.FC<ChatOnboardingProps> = ({ onComplete }) => {
       <div className="flex flex-col gap-2">
         <span>My goals are:</span>
         {goals.map((goal) => (
-          <span key={goal.id} className="bg-blue-100 text-blue-800 px-2 py-1 rounded-full text-sm">
+          <span key={goal.id} className="rounded-full bg-primary-foreground/20 px-2 py-1 text-sm text-primary-foreground">
             {goal.title}
           </span>
         ))}
@@ -157,17 +153,17 @@ const ChatOnboarding: React.FC<ChatOnboardingProps> = ({ onComplete }) => {
   setCurrentStep('mentor');
   await addMessage(
     <div className="flex flex-col gap-2">
-      <span>My planner is set up with {plannerData.goals.length} goals.</span>
+      <span>My planner is set up with {plannerData.goals.length} {plannerData.goals.length === 1 ? 'goal' : 'goals'}.</span>
       <div className="flex flex-wrap gap-2">
         {plannerData.goals.map((goal) => (
-          <span key={goal.id} className="bg-blue-100 text-blue-800 px-2 py-1 rounded-full text-sm">
-            Goal: {goal.title} ({goal.whyItMatters || 'No reason specified'})
+          <span key={goal.id} className="rounded-full bg-primary-foreground/20 px-2 py-1 text-sm text-primary-foreground">
+            Goal: {goal.title}{goal.whyItMatters ? ` (${goal.whyItMatters})` : ''}
           </span>
         ))}
-        <span className="bg-blue-100 text-blue-800 px-2 py-1 rounded-full text-sm">
+        <span className="rounded-full bg-primary-foreground/20 px-2 py-1 text-sm text-primary-foreground">
           Availability: {plannerData.availability.workHours.start} - {plannerData.availability.workHours.end}
         </span>
-        <span className="bg-blue-100 text-blue-800 px-2 py-1 rounded-full text-sm">
+        <span className="rounded-full bg-primary-foreground/20 px-2 py-1 text-sm text-primary-foreground">
           Reminders: {plannerData.notifications.remindersEnabled ? 'Enabled' : 'Disabled'}
         </span>
       </div>
@@ -183,26 +179,12 @@ const ChatOnboarding: React.FC<ChatOnboardingProps> = ({ onComplete }) => {
   setPreviousStep('planner');
 };
 
-  const handleMentorSelect = async (selectedMentor: Mentor) => {
-    await addMessage(
-      <div className="flex flex-col gap-2">
-        <span>My AI AlterEgo:</span>
-        <span className="bg-[#a8d8ea] text-white px-2 py-1 rounded-full text-sm">
-          {selectedMentor.name} ({selectedMentor.archetype}, {selectedMentor.style})
-        </span>
-      </div>,
-      'user'
-    );
-    // Chat Simulation
-    
-    // await simulateTyping();
-    // await addMessage(
-    //   "Your 'AI Alter Ego' is ready, Let's try it out!",
-    //   'assistant',
-    //   300
-    // );
-
-    // Construct OnboardingData
+  /**
+   * Saves onboarding. Only a save that reached the server finishes it: a
+   * failure used to be logged and then reported as done, so the person landed
+   * on the dashboard, and was sent back through every step at the next sign-in.
+   */
+  const submitOnboarding = async (selectedMentor: Mentor) => {
     const onboardingData = {
       role: selectedRole!,
       goals: plannerData.goals,
@@ -214,38 +196,59 @@ const ChatOnboarding: React.FC<ChatOnboardingProps> = ({ onComplete }) => {
       planner: plannerData,
     };
 
-    // Send to backend
+    setSubmitting(true);
+    setSubmitError(null);
     try {
-      console.log('Sending payload:', JSON.stringify(onboardingData, null, 2));
       const response = await fetch('/api/onboarding/onboardNewUser', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`,
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
+        credentials: 'include',
         body: JSON.stringify(onboardingData),
       });
 
       if (!response.ok) {
-        throw new Error(`Failed to submit onboarding data: ${response.statusText}`);
+        throw new Error(`Saving onboarding failed with status ${response.status}`);
       }
 
-      console.log('Onboarding data submitted successfully');
-      setIsLoading(true)
-
+      setPendingMentor(selectedMentor);
+      setCurrentStep('complete');
+      setPreviousStep('mentor');
+      setIsLoading(true);
     } catch (error) {
       console.error('Error submitting onboarding data:', error);
-      // Optionally show error to user (e.g., toast)
+      setPendingMentor(selectedMentor);
+      setSubmitError('We couldn’t save your answers. Check your connection and try again — nothing you picked is lost.');
+    } finally {
+      setSubmitting(false);
     }
+  };
 
-    setCurrentStep('complete');
-    setPreviousStep('mentor');
+  const handleMentorSelect = async (selectedMentor: Mentor) => {
+    if (submitting) return;
+    await addMessage(
+      <div className="flex flex-col gap-2">
+        <span>My AI AlterEgo:</span>
+        <span className="rounded-full bg-primary-foreground/20 px-2 py-1 text-sm text-primary-foreground">
+          {selectedMentor.name} ({selectedMentor.archetype}, {selectedMentor.style})
+        </span>
+      </div>,
+      'user'
+    );
+    await submitOnboarding(selectedMentor);
+  };
+
+  const finishOnboarding = () => {
+    setIsLoading(false);
+    // Marking it complete lets the onboarding route send the person on to the app.
     onComplete({
       role: selectedRole!,
       goals: plannerData.goals,
       answers: selectedAnswers,
       planner: plannerData,
-      mentor: selectedMentor,
+      mentor: pendingMentor!,
     });
   };
 
@@ -254,8 +257,8 @@ const ChatOnboarding: React.FC<ChatOnboardingProps> = ({ onComplete }) => {
       await simulateTyping();
       await addMessage(
         <div className="space-y-3">
-          <h2 className="text-xl font-bold text-gray-800">Welcome to AlterEgo</h2>
-          <p className="text-gray-600">Ready to become your best self? Let's begin!</p>
+          <h2 className="text-xl font-bold text-foreground">Welcome to AlterEgo</h2>
+          <p className="text-muted-foreground">Ready to become your best self? Let's begin!</p>
         </div>,
         'assistant'
       );
@@ -306,8 +309,8 @@ const ChatOnboarding: React.FC<ChatOnboardingProps> = ({ onComplete }) => {
       if (!isMounted) return;
       await addMessage(
         <div className="space-y-3">
-          <h2 className="text-xl font-bold text-gray-800">Welcome to AlterEgo</h2>
-          <p className="text-gray-600">Ready to become your best self with AI !</p>
+          <h2 className="text-xl font-bold text-foreground">Welcome to AlterEgo</h2>
+          <p className="text-muted-foreground">Ready to become your best self with AI !</p>
         </div>,
         'assistant'
       );
@@ -321,20 +324,13 @@ const ChatOnboarding: React.FC<ChatOnboardingProps> = ({ onComplete }) => {
   }, []);
 
   return ( 
-    <div className="min-h-screen w-full flex flex-col bg-gradient-to-br from-blue-50 to-cyan-50">
-      {isLoading && (
-        <LoadingScreen
-          onComplete={() => {
-            setIsLoading(false);
-            navigate('/'); // Redirect to home page
-          }}
-        />
-      )}
+    <div className="min-h-screen w-full flex flex-col bg-background">
+      {isLoading && <LoadingScreen onComplete={finishOnboarding} />}
       <div className="p-4 z-20">
         <ProgressBar currentStep={currentStep} tone={null} />
       </div>
       <div className="flex-1 overflow-auto relative">
-        <ChatContainer messages={messages} isTyping={isTyping} className="pb-32 min-h-full" coachAvatar="">
+        <ChatContainer messages={messages} isTyping={isTyping} className="pb-12 min-h-full" coachAvatar="">
           <AnimatePresence mode="wait">
             {!isTyping && currentStep !== 'complete' && (
               <motion.div
@@ -349,10 +345,11 @@ const ChatOnboarding: React.FC<ChatOnboardingProps> = ({ onComplete }) => {
                   // <ChatBubble isUser={true}>
                     <div className="flex justify-center">
                       <button
+                        type="button"
                         onClick={handleIntroductionSelect}
-                        className="bg-gradient-to-r from-blue-400 to-cyan-500 text-white px-6 py-2 rounded-full shadow-md hover:shadow-lg transition-all duration-300"
+                        className="rounded-full bg-primary px-6 py-2.5 text-sm font-medium text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                       >
-                        Start Onboarding
+                        Get started
                       </button>
                     </div>
                   // </ChatBubble>
@@ -392,29 +389,26 @@ const ChatOnboarding: React.FC<ChatOnboardingProps> = ({ onComplete }) => {
           </AnimatePresence>
         </ChatContainer>
       </div>
-      <motion.div
-        key="input"
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.2 }}
-        className="fixed bottom-4 left-0 right-0 z-10"
-      >
-        <div className="mx-auto max-w-2xl px-4">
-          <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4">
-            <textarea
-              placeholder={currentStep === 'complete' ? 'Write your first message...' : 'Finish onboarding to unlock chat.'}
-              disabled={currentStep !== 'complete'}
-              className="w-full p-3 rounded-lg border border-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-300 bg-gray-50 text-gray-900 text-base transition-all duration-200 resize-none h-20 disabled:opacity-50 disabled:cursor-not-allowed"
-            />
-            <button
-              disabled={currentStep !== 'complete'}
-              className="w-full bg-gradient-to-r from-blue-400 to-cyan-500 text-white px-4 py-2.5 rounded-lg shadow-sm hover:shadow-md transition-all duration-300 disabled:opacity-60 disabled:cursor-not-allowed active:scale-[0.98] font-medium"
-            >
-              Send
-            </button>
-          </div>
+      {(submitting || submitError) && (
+        <div className="sticky bottom-4 z-10 mx-auto w-full max-w-2xl px-4" role="status" aria-live="polite">
+          {submitting ? (
+            <div className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground shadow-sm">
+              Saving your answers…
+            </div>
+          ) : (
+            <div className="flex flex-col gap-3 rounded-xl border border-destructive/40 bg-card p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-sm text-foreground">{submitError}</p>
+              <button
+                type="button"
+                onClick={() => pendingMentor && void submitOnboarding(pendingMentor)}
+                className="shrink-0 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Try again
+              </button>
+            </div>
+          )}
         </div>
-      </motion.div>
+      )}
     </div>
   );
 };

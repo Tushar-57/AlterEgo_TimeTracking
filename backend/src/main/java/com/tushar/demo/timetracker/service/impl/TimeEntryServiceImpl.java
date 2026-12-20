@@ -157,6 +157,48 @@ public class TimeEntryServiceImpl implements TimeEntryService {
         return enrichWithDetails(entries);
     }
 
+    /**
+     * Edits the running timer without stopping it: what it is called, its
+     * project, tags and billable flag, and when it started (for "I actually
+     * began ten minutes ago"). A start in the future is refused, since the
+     * elapsed time would be negative.
+     */
+    @Override
+    @Transactional
+    public TimeEntry updateActiveTimer(StartTimeEntryRequest request, Users user) {
+        TimeEntry timeEntry = timeEntryRepository.findByUserIdAndEndTimeIsNull(user.getId())
+                .orElseThrow(NoActiveTimerException::new);
+
+        if (request.getStartTime().isAfter(LocalDateTime.now().plusSeconds(5))) {
+            throw new IllegalArgumentException("Start time cannot be in the future");
+        }
+
+        Project project = null;
+        if (request.getProjectId() != null) {
+            project = projectRepository.findById(request.getProjectId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Project not found with ID: " + request.getProjectId()));
+        }
+
+        List<Long> tagIds = new ArrayList<>();
+        if (request.getTagIds() != null && !request.getTagIds().isEmpty()) {
+            List<Tags> tags = tagRepository.findAllById(request.getTagIds());
+            if (tags.size() != request.getTagIds().size()) {
+                throw new ResourceNotFoundException("One or more tags not found");
+            }
+            tagIds = new ArrayList<>(tags.stream().map(Tags::getId).toList());
+        }
+
+        timeEntry.setDescription(request.getDescription());
+        timeEntry.setStartTime(request.getStartTime());
+        timeEntry.setProject(project);
+        timeEntry.setTagIds(tagIds);
+        timeEntry.setBillable(request.isBillable());
+
+        TimeEntry saved = timeEntryRepository.save(timeEntry);
+        logger.info("Updated running time entry {} for user {}", saved.getId(), user.getEmail());
+        return enrichWithDetail(saved);
+    }
+
     @Override
     public TimeEntry getActiveTimer(Users user) {
         logger.info("Fetching active timer for user: {}", user.getEmail());

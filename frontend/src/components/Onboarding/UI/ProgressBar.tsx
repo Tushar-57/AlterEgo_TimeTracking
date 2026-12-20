@@ -30,7 +30,7 @@ const ProgressBar: React.FC<ProgressBarProps> = ({ currentStep, tone }) => {
   );
 
   return (
-    <div className="w-full h-2 bg-gray-100 rounded-full overflow-hidden mb-6">
+    <div className="w-full h-2 bg-muted rounded-full overflow-hidden mb-6">
       <div
         className={`h-full bg-gradient-to-r ${gradientClasses} transition-all duration-700 ease-in-out`}
         style={{ width: `${progressPercentage}%` }}

@@ -8,7 +8,7 @@ import {
   SUGGESTED_GOALS_FREELANCER,
   SUGGESTED_GOALS_OTHER,
 } from '../utils/onboardingUtils';
-import { BackButton } from '../UI/BackButton';
+import { StepHeader } from '../UI/StepHeader';
 
 interface StepGoalsProps {
   selectedGoals: Goal[];
@@ -115,24 +115,24 @@ export const GoalForm: React.FC<{
       exit={{ opacity: 0, scale: 0.95 }}
       className="fixed inset-0 flex items-center justify-center z-50 bg-black/50"
     >
-      <div className="bg-white rounded-2xl shadow-lg p-8 max-w-2xl w-full mx-4 max-h-[85vh] overflow-y-auto">
+      <div className="bg-card rounded-2xl shadow-lg p-8 max-w-2xl w-full mx-4 max-h-[85vh] overflow-y-auto">
         <div className="flex justify-between items-center mb-6">
-          <h3 className="text-2xl font-bold text-gray-900">
+          <h3 className="text-2xl font-bold text-foreground">
             {goalForm.isEditing ? 'Edit goal' : 'Create goal'}
           </h3>
-          <button onClick={onCancel} className="text-gray-600 hover:text-gray-800">
+          <button type="button" onClick={onCancel} aria-label="Close" className="rounded-md p-1 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <X className="h-6 w-6" />
           </button>
         </div>
 
         <div className="mb-6">
           <div className="flex items-center justify-between">
-            <h4 className="text-sm font-medium text-gray-700">What is needed</h4>
-            <span className="text-sm text-gray-500">{completedFields}/2 completed</span>
+            <h4 className="text-sm font-medium text-foreground">What is needed</h4>
+            <span className="text-sm text-muted-foreground">{completedFields}/2 completed</span>
           </div>
-          <div className="mt-2 h-2 bg-gray-200 rounded-full">
+          <div className="mt-2 h-2 bg-muted rounded-full">
             <div
-              className="h-full bg-gradient-to-r from-blue-400 to-cyan-500 rounded-full transition-all duration-300"
+              className="h-full bg-gradient-to-r from-primary to-primary/70 rounded-full transition-all duration-300"
               style={{ width: `${(completedFields / 2) * 100}%` }}
             />
           </div>
@@ -144,11 +144,11 @@ export const GoalForm: React.FC<{
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.1 }}
           >
-            <h4 className="text-lg font-semibold text-gray-900 mb-4">The basics</h4>
+            <h4 className="text-lg font-semibold text-foreground mb-4">The basics</h4>
             <div className="space-y-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Title <span className="text-red-400">*</span>
+                <label className="block text-sm font-medium text-foreground mb-1">
+                  Title <span className="text-destructive">*</span>
                 </label>
                 <input
                   type="text"
@@ -157,18 +157,18 @@ export const GoalForm: React.FC<{
                   onChange={handleFormChange}
                   placeholder="Enter goal title"
                   className={`w-full p-3 border ${
-                    errors.title ? 'border-red-400' : 'border-gray-200'
-                  } rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-300 bg-blue-50 transition-all duration-200`}
+                    errors.title ? 'border-destructive' : 'border-border'
+                  } rounded-xl focus:outline-none focus:ring-2 focus:ring-ring/40 bg-accent transition-all duration-200`}
                 />
                 {errors.title && (
-                  <p className="text-red-500 text-sm mt-1 flex items-center">
+                  <p className="text-destructive text-sm mt-1 flex items-center">
                     <AlertCircle className="h-4 w-4 mr-1" /> {errors.title}
                   </p>
                 )}
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Description <span className="text-red-400">*</span>
+                <label className="block text-sm font-medium text-foreground mb-1">
+                  Description <span className="text-destructive">*</span>
                 </label>
                 <textarea
                   name="description"
@@ -176,12 +176,12 @@ export const GoalForm: React.FC<{
                   onChange={handleFormChange}
                   placeholder="Describe your goal"
                   className={`w-full p-3 border ${
-                    errors.description ? 'border-red-400' : 'border-gray-200'
-                  } rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-300 bg-blue-50 transition-all duration-200`}
+                    errors.description ? 'border-destructive' : 'border-border'
+                  } rounded-xl focus:outline-none focus:ring-2 focus:ring-ring/40 bg-accent transition-all duration-200`}
                   rows={4}
                 />
                 {errors.description && (
-                  <p className="text-red-500 text-sm mt-1 flex items-center">
+                  <p className="text-destructive text-sm mt-1 flex items-center">
                     <AlertCircle className="h-4 w-4 mr-1" /> {errors.description}
                   </p>
                 )}
@@ -194,10 +194,10 @@ export const GoalForm: React.FC<{
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.2 }}
           >
-            <h4 className="text-lg font-semibold text-gray-900 mb-4">Details</h4>
+            <h4 className="text-lg font-semibold text-foreground mb-4">Details</h4>
             <div className="space-y-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
+                <label className="block text-sm font-medium text-foreground mb-1">
                   Why it matters
                 </label>
                 <textarea
@@ -205,28 +205,28 @@ export const GoalForm: React.FC<{
                   value={goalForm.whyItMatters || ''}
                   onChange={handleFormChange}
                   placeholder="Why is this goal important?"
-                  className="w-full p-3 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-300 bg-blue-50 transition-all duration-200"
+                  className="w-full p-3 border border-border rounded-xl focus:outline-none focus:ring-2 focus:ring-ring/40 bg-accent transition-all duration-200"
                   rows={3}
                 />
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Category</label>
+                  <label className="block text-sm font-medium text-foreground mb-1">Category</label>
                   <input
                     type="text"
                     name="category"
                     value={goalForm.category}
                     onChange={handleFormChange}
-                    className="w-full p-3 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-300 bg-blue-50 transition-all duration-200"
+                    className="w-full p-3 border border-border rounded-xl focus:outline-none focus:ring-2 focus:ring-ring/40 bg-accent transition-all duration-200"
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Priority</label>
+                  <label className="block text-sm font-medium text-foreground mb-1">Priority</label>
                   <select
                     name="priority"
                     value={goalForm.priority}
                     onChange={handleFormChange}
-                    className="w-full p-3 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-300 bg-blue-50 transition-all duration-200"
+                    className="w-full p-3 border border-border rounded-xl focus:outline-none focus:ring-2 focus:ring-ring/40 bg-accent transition-all duration-200"
                   >
                     <option value="Low">Low</option>
                     <option value="Medium">Medium</option>
@@ -237,7 +237,7 @@ export const GoalForm: React.FC<{
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                  <label className="block text-sm font-medium text-foreground mb-1">
                     Rough effort (hours)
                   </label>
                   <input
@@ -245,17 +245,17 @@ export const GoalForm: React.FC<{
                     name="estimatedEffortHours"
                     value={goalForm.estimatedEffortHours || ''}
                     onChange={handleFormChange}
-                    className="w-full p-3 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-300 bg-blue-50 transition-all duration-200"
+                    className="w-full p-3 border border-border rounded-xl focus:outline-none focus:ring-2 focus:ring-ring/40 bg-accent transition-all duration-200"
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Ends</label>
+                  <label className="block text-sm font-medium text-foreground mb-1">Ends</label>
                   <input
                     type="date"
                     name="endDate"
                     value={goalForm.endDate || ''}
                     onChange={handleFormChange}
-                    className="w-full p-3 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-300 bg-blue-50 transition-all duration-200"
+                    className="w-full p-3 border border-border rounded-xl focus:outline-none focus:ring-2 focus:ring-ring/40 bg-accent transition-all duration-200"
                   />
                 </div>
               </div>
@@ -267,9 +267,9 @@ export const GoalForm: React.FC<{
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.3 }}
           >
-            <h4 className="text-lg font-semibold text-gray-900 mb-4">Milestones</h4>
+            <h4 className="text-lg font-semibold text-foreground mb-4">Milestones</h4>
             {goalForm.milestones.length === 0 && (
-              <p className="text-gray-500 text-sm mb-2">None yet. Useful when a goal is too big to finish in one go.</p>
+              <p className="text-muted-foreground text-sm mb-2">None yet. Useful when a goal is too big to finish in one go.</p>
             )}
             {goalForm.milestones.map((milestone, index) => (
               <div key={index} className="flex items-center gap-2 mb-2">
@@ -278,11 +278,13 @@ export const GoalForm: React.FC<{
                   value={milestone}
                   onChange={(e) => updateMilestone(index, e.target.value)}
                   placeholder={`Milestone ${index + 1}`}
-                  className="w-full p-3 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-300 bg-blue-50 transition-all duration-200"
+                  className="w-full p-3 border border-border rounded-xl focus:outline-none focus:ring-2 focus:ring-ring/40 bg-accent transition-all duration-200"
                 />
                 <button
+                  type="button"
                   onClick={() => removeMilestone(index)}
-                  className="text-red-500 hover:text-red-600 shrink-0"
+                  aria-label={`Remove milestone ${index + 1}`}
+                  className="text-destructive hover:text-destructive/80 shrink-0"
                 >
                   <X className="h-5 w-5" />
                 </button>
@@ -290,7 +292,7 @@ export const GoalForm: React.FC<{
             ))}
             <button
               onClick={addMilestone}
-              className="mt-2 bg-gradient-to-r from-blue-400 to-cyan-500 text-white px-4 py-2 rounded-xl shadow-sm hover:shadow-md transition-all duration-300 flex items-center"
+              className="mt-2 bg-gradient-to-r from-primary to-primary/70 text-white px-4 py-2 rounded-xl shadow-sm hover:shadow-md transition-all duration-300 flex items-center"
             >
               <Plus className="h-4 w-4 mr-1" /> Add a milestone
             </button>
@@ -301,7 +303,7 @@ export const GoalForm: React.FC<{
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.4 }}
           >
-            <h4 className="text-lg font-semibold text-gray-900 mb-4">Make it specific</h4>
+            <h4 className="text-lg font-semibold text-foreground mb-4">Make it specific</h4>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {Object.entries(goalForm.smartCriteria).map(([key, value]) => (
                 <div key={key} className="space-y-2">
@@ -311,9 +313,9 @@ export const GoalForm: React.FC<{
                       name={`smartCriteria.${key}.checked`}
                       checked={value.checked}
                       onChange={handleFormChange}
-                      className="h-4 w-4 text-blue-600 rounded focus:ring-blue-300"
+                      className="h-4 w-4 text-primary rounded focus:ring-ring/40"
                     />
-                    <span className="text-sm font-medium text-gray-700 capitalize">{key}</span>
+                    <span className="text-sm font-medium text-foreground capitalize">{key}</span>
                   </label>
                   {value.checked && (
                     <textarea
@@ -321,7 +323,7 @@ export const GoalForm: React.FC<{
                       value={value.note}
                       onChange={handleFormChange}
                       placeholder={`How is this goal ${key}?`}
-                      className="w-full p-3 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-300 bg-blue-50 transition-all duration-200"
+                      className="w-full p-3 border border-border rounded-xl focus:outline-none focus:ring-2 focus:ring-ring/40 bg-accent transition-all duration-200"
                       rows={2}
                     />
                   )}
@@ -334,14 +336,14 @@ export const GoalForm: React.FC<{
         <div className="flex justify-end gap-3 mt-8">
           <button
             onClick={onCancel}
-            className="px-4 py-2 text-gray-600 hover:text-gray-800 rounded-xl bg-gray-100 hover:bg-gray-200 transition-all duration-300"
+            className="px-4 py-2 text-muted-foreground hover:text-foreground rounded-xl bg-muted hover:bg-accent transition-all duration-300"
           >
             Cancel
           </button>
           <button
             onClick={validateAndSubmit}
             disabled={!goalForm.title.trim() || !goalForm.description.trim()}
-            className="bg-gradient-to-r from-blue-400 to-cyan-500 text-white px-6 py-2 rounded-xl shadow-md hover:shadow-lg transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="bg-gradient-to-r from-primary to-primary/70 text-white px-6 py-2 rounded-xl shadow-md hover:shadow-lg transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             Save Goal
           </button>
@@ -482,34 +484,28 @@ const StepGoals: React.FC<StepGoalsProps> = ({ selectedGoals, userRole, onSelect
 
   return (
     <div className="w-full max-w-4xl mx-auto p-4 relative">
-      <div className="flex justify-between items-center mb-4">
-        <motion.div
-          initial={{ opacity: 0, y: -20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="text-center"
-        >
-          <h2 className="text-3xl font-bold text-gray-900 mb-4">What goals would you like to achieve?</h2>
-          <p className="text-gray-600 max-w-2xl mx-auto">
-            Add custom goals or choose from suggestions. Add at least one goal to continue.
-          </p>
-        </motion.div>
-        <BackButton onClick={onBack} />
-      </div>
+      <StepHeader
+        title="What goals would you like to achieve?"
+        description="Add custom goals or choose from suggestions. Add at least one goal to continue."
+        onBack={onBack}
+      />
 
       <div className="mb-8">
-        <div className="flex mb-4 bg-white rounded-2xl shadow-sm border border-gray-100">
+        <div className="flex mb-4 bg-card rounded-2xl shadow-sm border border-border">
           <input
             type="text"
             value={goalInput}
             onChange={(e) => setGoalInput(e.target.value)}
             onKeyDown={handleKeyDown}
             placeholder="Add a custom goal and press +"
-            className="flex-1 p-4 rounded-l-2xl focus:outline-none focus:ring-2 focus:ring-blue-300"
+            className="min-w-0 flex-1 bg-transparent p-4 text-foreground placeholder:text-muted-foreground rounded-l-2xl focus:outline-none focus:ring-2 focus:ring-ring/40"
           />
           <button
+            type="button"
             onClick={handleAddGoal}
             disabled={!goalInput.trim()}
-            className="bg-gradient-to-r from-blue-400 to-cyan-500 text-white px-6 rounded-r-2xl transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center"
+            aria-label="Add goal"
+            className="bg-gradient-to-r from-primary to-primary/70 text-white px-6 rounded-r-2xl transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center"
           >
             <Plus className="h-5 w-5" />
           </button>
@@ -517,7 +513,7 @@ const StepGoals: React.FC<StepGoalsProps> = ({ selectedGoals, userRole, onSelect
 
         {localGoals.length > 0 && (
           <div className="mb-8">
-            <h3 className="text-sm font-medium text-gray-700 mb-2">
+            <h3 className="text-sm font-medium text-foreground mb-2">
               Your goals ({localGoals.length} selected):
             </h3>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -527,38 +523,38 @@ const StepGoals: React.FC<StepGoalsProps> = ({ selectedGoals, userRole, onSelect
                   initial={{ opacity: 0, scale: 0.95 }}
                   animate={{ opacity: 1, scale: 1 }}
                   transition={{ delay: index * 0.1 }}
-                  className="group relative overflow-hidden rounded-2xl bg-white p-6 shadow-sm hover:shadow-md transition-shadow duration-300 ring-2 ring-blue-300 glow"
+                  className="group relative overflow-hidden rounded-2xl bg-card p-6 shadow-sm hover:shadow-md transition-shadow duration-300 ring-2 ring-ring glow"
                 >
                   <div className="absolute top-2 right-2">
-                    <CheckCircle className="h-5 w-5 text-cyan-500" />
+                    <CheckCircle className="h-5 w-5 text-primary" />
                   </div>
                   <div className="relative z-10">
-                    <div className="inline-block p-3 rounded-xl bg-gradient-to-br from-blue-400 to-cyan-500 text-white mb-4 group-hover:scale-105 transition-transform duration-300">
+                    <div className="inline-block p-3 rounded-xl bg-gradient-to-br from-primary to-primary/70 text-white mb-4 group-hover:scale-105 transition-transform duration-300">
                       <Target className="w-6 h-6" />
                     </div>
-                    <h3 className="text-lg font-semibold text-gray-900">{goal.title}</h3>
-                    <p className="text-gray-600 text-sm">
+                    <h3 className="text-lg font-semibold text-foreground">{goal.title}</h3>
+                    <p className="text-muted-foreground text-sm">
                       Category: {goal.category} | Priority: {goal.priority}
                     </p>
-                    <p className="text-gray-600 text-sm mt-1 truncate">
+                    <p className="text-muted-foreground text-sm mt-1 truncate">
                       {goal.whyItMatters || 'No reason specified'}
                     </p>
                     <div className="flex gap-2 mt-2">
                       <button
                         onClick={() => handleEditGoal(goal)}
-                        className="text-blue-600 hover:text-blue-700 text-sm font-medium"
+                        className="text-primary hover:text-primary/80 text-sm font-medium"
                       >
                         Edit
                       </button>
                       <button
                         onClick={() => handleRemoveGoal(goal.id)}
-                        className="text-red-500 hover:text-red-600 text-sm font-medium"
+                        className="text-destructive hover:text-destructive/80 text-sm font-medium"
                       >
                         Remove
                       </button>
                     </div>
                   </div>
-                  <div className="absolute inset-0 bg-gradient-to-br from-blue-400 to-cyan-500 opacity-0 group-hover:opacity-10 transition-opacity duration-300" />
+                  <div className="absolute inset-0 bg-gradient-to-br from-primary to-primary/70 opacity-0 group-hover:opacity-10 transition-opacity duration-300" />
                 </motion.div>
               ))}
             </div>
@@ -567,7 +563,7 @@ const StepGoals: React.FC<StepGoalsProps> = ({ selectedGoals, userRole, onSelect
 
         {suggestedGoals.length > 0 && (
           <div className="mb-8">
-            <h3 className="text-sm font-medium text-gray-700 mb-2">Suggested goals:</h3>
+            <h3 className="text-sm font-medium text-foreground mb-2">Suggested goals:</h3>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {suggestedGoals.slice(0, 4).map((goalTitle, index) => (
                 <motion.button
@@ -576,18 +572,18 @@ const StepGoals: React.FC<StepGoalsProps> = ({ selectedGoals, userRole, onSelect
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: index * 0.1 }}
                   onClick={() => handleSuggestedGoal(goalTitle)}
-                  className="group relative overflow-hidden rounded-2xl bg-white p-6 shadow-sm hover:shadow-md transition-shadow duration-300"
+                  className="group relative overflow-hidden rounded-2xl bg-card p-6 shadow-sm hover:shadow-md transition-shadow duration-300"
                 >
                   <div className="relative z-10">
-                    <div className="inline-block p-3 rounded-xl bg-gradient-to-br from-blue-400 to-cyan-500 text-white mb-4 group-hover:scale-105 transition-transform duration-300">
+                    <div className="inline-block p-3 rounded-xl bg-gradient-to-br from-primary to-primary/70 text-white mb-4 group-hover:scale-105 transition-transform duration-300">
                       <Target className="w-6 h-6" />
                     </div>
-                    <h3 className="text-lg font-semibold text-gray-900">{goalTitle}</h3>
-                    <p className="text-gray-600 text-sm">
+                    <h3 className="text-lg font-semibold text-foreground">{goalTitle}</h3>
+                    <p className="text-muted-foreground text-sm">
                       Category: {userRole || 'General'} | Priority: Medium
                     </p>
                   </div>
-                  <div className="absolute inset-0 bg-gradient-to-br from-blue-400 to-cyan-500 opacity-0 group-hover:opacity-10 transition-opacity duration-300" />
+                  <div className="absolute inset-0 bg-gradient-to-br from-primary to-primary/70 opacity-0 group-hover:opacity-10 transition-opacity duration-300" />
                 </motion.button>
               ))}
             </div>
@@ -612,7 +608,7 @@ const StepGoals: React.FC<StepGoalsProps> = ({ selectedGoals, userRole, onSelect
         transition={{ delay: 0.5 }}
         onClick={() => onSelect(localGoals)}
         disabled={localGoals.length === 0}
-        className="mx-auto block bg-gradient-to-r from-blue-400 to-cyan-500 text-white px-8 py-3 rounded-full shadow-lg hover:shadow-xl transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed"
+        className="mx-auto block bg-gradient-to-r from-primary to-primary/70 text-white px-8 py-3 rounded-full shadow-lg hover:shadow-xl transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed"
       >
         Continue
       </motion.button>

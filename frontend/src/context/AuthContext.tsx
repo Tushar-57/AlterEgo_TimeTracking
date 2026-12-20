@@ -1,6 +1,10 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { clearSession, markSessionActive, setStoredAuthToken, getStoredAuthToken, clearStoredAuthToken } from '../utils/auth';
+import { useTaskStore } from '../store/taskStore';
+import { releaseTaskBoard } from '../store/taskBoardSync';
+import { resetActiveTimer } from '../store/activeTimer';
+import { resetFocus } from '../components/Focus/focusStore';
 
 interface User {
   name?: string;
@@ -52,6 +56,10 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     if (token) {
       setStoredAuthToken(token);
     }
+    // Before anything renders, so one account never sees another's tasks.
+    if (userData?.email) {
+      useTaskStore.getState().adoptOwner(userData.email);
+    }
     setState({
       isAuthenticated: true,
       loading: false,
@@ -61,6 +69,9 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   };
 
   const logout = () => {
+    releaseTaskBoard(); // First: it needs the token that is about to be cleared.
+    resetActiveTimer();
+    resetFocus();
     clearSession();
     clearStoredAuthToken();
     fetch('/api/auth/logout', {
@@ -99,7 +110,10 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           error: null,
         }));
         clearSession();
-        navigate('/login', { replace: true });
+        // No redirect here. This runs on every page, the public ones included, and
+        // sending everyone without a session to /login made /signup, /verify-email
+        // and /forgot-password impossible to reach. The protected routes already
+        // send signed-out visitors to /login themselves.
       };
       try {
         const controller = new AbortController();
@@ -117,6 +131,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         });
         clearTimeout(timeoutId);
         if (response.status === 401 || response.status === 403) {
+          // The server rejected this token; stop sending it.
+          clearStoredAuthToken();
           setUnauthenticatedState();
           return false;
         }
@@ -125,6 +141,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         }
         const data = await response.json() as { valid: boolean; user: User };
         if (data.valid === true) {
+          useTaskStore.getState().adoptOwner(data.user.email);
           setState({
             isAuthenticated: true,
             loading: false,
@@ -140,13 +157,16 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           setUnauthenticatedState();
           return false;
         }
-      } catch (error: unknown) {
+      } catch {
         setUnauthenticatedState();
         return false;
       }
     };
     validateAuth();
-  }, [navigate]);
+    // Once, on load. useNavigate hands back a new function on every route change,
+    // so depending on it re-validated on each navigation, and a check that started
+    // before a login could land after it and sign the user straight back out.
+  }, []);
 
   const token = getStoredAuthToken();
   const value = { ...state, login, logout, clearError, setOnboardingCompleted, token };

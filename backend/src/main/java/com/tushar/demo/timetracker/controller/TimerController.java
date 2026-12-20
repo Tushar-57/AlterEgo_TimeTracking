@@ -261,6 +261,35 @@ public class TimerController {
         }
     }
 
+    /** Edits the running timer in place; it keeps running. */
+    @PutMapping("/active")
+    public ResponseEntity<ApiResponse<TimeEntry>> updateActiveTimer(
+            @Valid @RequestBody StartTimeEntryRequest request,
+            Authentication authentication) {
+        try {
+            if (!isAuthenticatedUser(authentication)) {
+                return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                        .body(ApiResponse.error("Unauthorized", Map.of("code", "UNAUTHORIZED")));
+            }
+            Users user = userDetailsService.getCurrentUser(authentication);
+            TimeEntry entry = timeEntryService.updateActiveTimer(request, user);
+            return ResponseEntity.ok(ApiResponse.success(entry, "Running timer updated"));
+        } catch (NoActiveTimerException e) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(ApiResponse.error("No timer is running", Map.of("message", "No timer is running", "code", "NO_ACTIVE_TIMER")));
+        } catch (ResourceNotFoundException e) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(ApiResponse.error("Related resource not found", Map.of("message", e.getMessage(), "code", "RESOURCE_NOT_FOUND")));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest()
+                    .body(ApiResponse.error("Validation failed", Map.of("message", e.getMessage(), "code", "VALIDATION_ERROR")));
+        } catch (Exception e) {
+            logger.error("Failed to update running timer for user: {}", authName(authentication), e);
+            return ResponseEntity.internalServerError()
+                    .body(ApiResponse.error("Update failed", Map.of("message", e.getMessage())));
+        }
+    }
+
     @PutMapping("/{id}/position")
     public ResponseEntity<ApiResponse<TimeEntry>> updateTimerPosition(
             @PathVariable Long id,

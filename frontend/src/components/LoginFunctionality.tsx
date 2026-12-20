@@ -7,7 +7,10 @@ import { useToast } from './Calendar_updated/components/hooks/use-toast';
 type LoginErrorResponse = {
   error?: string;
   message?: string;
+  devCode?: string;
 };
+
+type LoginErrorWithStatus = Error & { status?: number };
 
 type LoginSuccessResponse = {
   token?: string;
@@ -126,11 +129,16 @@ export default function LoginClassic() {
             title: 'Email verification required',
             description: verificationMessage,
           });
-          navigate(`/verify-email?email=${encodeURIComponent(normalizedEmail)}`, { replace: true });
+          navigate(`/verify-email?email=${encodeURIComponent(normalizedEmail)}`, {
+            replace: true,
+            state: payload.devCode ? { devCode: payload.devCode } : undefined,
+          });
           return;
         }
 
-        throw new Error(payload.message || 'Invalid email or password');
+        const failure: LoginErrorWithStatus = new Error(payload.message || '');
+        failure.status = response.status;
+        throw failure;
       }
 
       const data = payload as LoginSuccessResponse;
@@ -152,13 +160,25 @@ export default function LoginClassic() {
 
       navigate(safeNextPath || defaultPath, { replace: true });
     } catch (error: unknown) {
-      const message = 'Invalid email or password';
       console.error('Login error:', error);
+      const status = (error as LoginErrorWithStatus | null)?.status;
+      // Show what the server said: "service unavailable" and "too many attempts" are
+      // not a wrong password, and calling them one sends people hunting for a typo.
+      // A fetch that never got a response has no status at all.
+      const serverMessage = error instanceof Error ? error.message.trim() : '';
+      const message = serverMessage && status !== undefined
+        ? serverMessage
+        : status === undefined || status >= 500
+          ? 'We can\'t reach the service right now. Please try again in a moment.'
+          : 'Invalid email or password';
 
-      const nextAttemptCount = failedAttempts + 1;
-      setFailedAttempts(nextAttemptCount);
-      if (nextAttemptCount >= MAX_FAILED_ATTEMPTS) {
-        setCooldownUntil(Date.now() + COOLDOWN_MS);
+      // Only a wrong email or password counts toward the cooldown.
+      if (status === 401) {
+        const nextAttemptCount = failedAttempts + 1;
+        setFailedAttempts(nextAttemptCount);
+        if (nextAttemptCount >= MAX_FAILED_ATTEMPTS) {
+          setCooldownUntil(Date.now() + COOLDOWN_MS);
+        }
       }
 
       toast({
@@ -217,58 +237,38 @@ export default function LoginClassic() {
               <p className="text-auth-ink/80">Pick up where you left off.</p>
             </div>
 
-            <button className="w-full flex items-center justify-center gap-2 border border-auth-ink/25 rounded-lg px-4 py-2.5 mb-6 hover:bg-auth-surface/60 transition-colors">
-              <img src="https://www.google.com/favicon.ico" alt="Google" className="w-5 h-5" />
-              <span className="text-auth-ink">Continue with Google</span>
-            </button>
-
-            <div className="relative my-6">
-              <div className="absolute inset-0 flex items-center">
-                <div className="w-full border-t border-auth-ink/15"></div>
-              </div>
-              <div className="relative flex justify-center text-sm">
-                <span className="px-2 bg-auth-card text-auth-ink/60">or Sign in with Email</span>
-              </div>
-            </div>
-
             <form className="space-y-5" onSubmit={handleSubmit}>
               <div>
-                <label className="block text-sm font-medium text-auth-ink mb-1">Email</label>
+                <label htmlFor="login-email" className="block text-sm font-medium text-auth-ink mb-1">Email</label>
                 <input
+                  id="login-email"
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   autoComplete="email"
                   autoCapitalize="none"
                   spellCheck={false}
-                  className="block w-full px-3 py-2.5 border border-auth-ink/25 rounded-lg shadow-sm focus:outline-none focus:ring-1 focus:ring-auth-ink focus:border-auth-ink"
+                  className="block w-full bg-transparent text-auth-ink placeholder:text-auth-ink/45 px-3 py-2.5 border border-auth-ink/25 rounded-lg shadow-sm focus:outline-none focus:ring-1 focus:ring-auth-ink focus:border-auth-ink"
                   placeholder="FutureYou@gmail.com"
                 />
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-auth-ink mb-1">Password</label>
+                <label htmlFor="login-password" className="block text-sm font-medium text-auth-ink mb-1">Password</label>
                 <input
+                  id="login-password"
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   autoComplete="current-password"
-                  className="block w-full px-3 py-2.5 border border-auth-ink/25 rounded-lg shadow-sm focus:outline-none focus:ring-1 focus:ring-auth-ink focus:border-auth-ink"
+                  className="block w-full bg-transparent text-auth-ink placeholder:text-auth-ink/45 px-3 py-2.5 border border-auth-ink/25 rounded-lg shadow-sm focus:outline-none focus:ring-1 focus:ring-auth-ink focus:border-auth-ink"
                   placeholder="••••••••"
                 />
               </div>
 
-              <div className="flex items-center justify-between">
-                <div className="flex items-center">
-                  <input
-                    type="checkbox"
-                    autoComplete="off"
-                    className="h-4 w-4 text-auth-ink focus:ring-auth-ink border-auth-ink/25 rounded"
-                  />
-                  <label className="ml-2 block text-sm text-auth-ink">Remember me</label>
-                </div>
+              <div className="flex items-center justify-end">
                 <Link to="/forgot-password" className="text-sm font-medium text-auth-ink hover:text-auth-ink-strong">
-                  Forgot Password?
+                  Forgot password?
                 </Link>
               </div>
 
@@ -288,7 +288,7 @@ export default function LoginClassic() {
               <button
                 type="submit"
                 disabled={loading || isInCooldown}
-                className={`w-full flex justify-center py-2.5 px-4 rounded-lg text-sm font-medium text-white bg-auth-ink ${
+                className={`w-full flex justify-center py-2.5 px-4 rounded-lg text-sm font-medium text-auth-card bg-auth-ink ${
                   loading || isInCooldown ? 'opacity-50 cursor-not-allowed' : 'hover:bg-auth-ink-strong'
                 }`}
               >

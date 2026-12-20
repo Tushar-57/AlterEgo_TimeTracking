@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Hash, Palette, Pencil, Plus, Search, Tag, Trash2, X } from 'lucide-react';
+import { Pencil, Plus, Search, Tag, Trash2, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { Button, EmptyState, PageHeader } from './ui';
+import { toast } from '../hooks/use-toast';
+import { authHeaders, readErrorMessage } from '../lib/http';
 
 type UserTag = {
   id: number;
@@ -35,9 +37,8 @@ export const UserTagPage = () => {
     setLoading(true);
     try {
       const response = await fetch('/api/tags', {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
+        headers: authHeaders(token),
+        credentials: 'include',
       });
 
       if (!response.ok) {
@@ -48,6 +49,7 @@ export const UserTagPage = () => {
       setTags(data);
     } catch (error) {
       console.error('Error fetching tags:', error);
+      toast({ variant: 'destructive', title: "Couldn't load your tags", description: 'Refresh the page to try again.' });
     } finally {
       setLoading(false);
     }
@@ -79,9 +81,6 @@ export const UserTagPage = () => {
     return tags.filter((tag) => tag.name.toLowerCase().includes(normalizedQuery));
   }, [searchQuery, tags]);
 
-  const uniqueColorCount = useMemo(() => {
-    return new Set(tags.map((tag) => tag.color || DEFAULT_COLOR)).size;
-  }, [tags]);
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -96,10 +95,8 @@ export const UserTagPage = () => {
       const isEditing = editingTag !== null;
       const response = await fetch(isEditing ? `/api/tags/${editingTag.id}` : '/api/tags', {
         method: isEditing ? 'PUT' : 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
+        headers: { 'Content-Type': 'application/json', ...authHeaders(token) },
+        credentials: 'include',
         body: JSON.stringify({
           name: trimmedName,
           color: formState.color,
@@ -107,7 +104,7 @@ export const UserTagPage = () => {
       });
 
       if (!response.ok) {
-        throw new Error('Failed to save tag');
+        throw new Error(await readErrorMessage(response, "Couldn't save the tag. Try again."));
       }
 
       await fetchTags();
@@ -115,24 +112,30 @@ export const UserTagPage = () => {
       setFormState(initialFormState);
     } catch (error) {
       console.error('Error saving tag:', error);
+      toast({
+        variant: 'destructive',
+        title: 'Tag not saved',
+        description: error instanceof Error ? error.message : "Couldn't save the tag. Try again.",
+      });
     } finally {
       setSaving(false);
     }
   };
 
   const deleteTag = async (id: number) => {
-    if (!window.confirm('Delete this tag? This cannot be undone.')) {
+    if (!window.confirm('Delete this tag? It comes off every entry that has it.')) {
       return;
     }
 
     try {
       const response = await fetch(`/api/tags/${id}`, {
         method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` },
+        headers: authHeaders(token),
+        credentials: 'include',
       });
 
       if (!response.ok) {
-        throw new Error('Failed to delete tag');
+        throw new Error(await readErrorMessage(response, "Couldn't delete the tag. Try again."));
       }
 
       await fetchTags();
@@ -141,6 +144,11 @@ export const UserTagPage = () => {
       }
     } catch (error) {
       console.error('Error deleting tag:', error);
+      toast({
+        variant: 'destructive',
+        title: 'Tag not deleted',
+        description: error instanceof Error ? error.message : "Couldn't delete the tag. Try again.",
+      });
     }
   };
 
@@ -150,24 +158,13 @@ export const UserTagPage = () => {
         <PageHeader
           icon={Tag}
           title="Tags"
-          description="Build a clean tag taxonomy so entries can be searched, filtered, and summarized across your workflows."
+          description={
+            tags.length === 0
+              ? 'Label entries across projects, like "deep work" or "meetings".'
+              : `${tags.length} tag${tags.length === 1 ? '' : 's'}`
+          }
         />
 
-        <section className="grid gap-4 sm:grid-cols-3">
-          {[
-            { icon: Hash, value: tags.length, label: 'Total tags' },
-            { icon: Palette, value: uniqueColorCount, label: 'Color groups' },
-            { icon: Search, value: filteredTags.length, label: 'Filtered tags' },
-          ].map(({ icon: Icon, value, label }) => (
-            <article key={label} className="rounded-2xl border border-border bg-card p-4 shadow-sm sm:p-5">
-              <div className="mb-3 inline-flex rounded-lg bg-accent p-2 text-accent-foreground">
-                <Icon className="h-4 w-4" />
-              </div>
-              <p className="text-2xl font-semibold text-foreground">{value}</p>
-              <p className="text-sm text-muted-foreground">{label}</p>
-            </article>
-          ))}
-        </section>
 
         <section className="rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-6">
           <div className="mb-5 flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-center sm:justify-between">
@@ -215,7 +212,7 @@ export const UserTagPage = () => {
                   type="button"
                   onClick={() => setFormState((prev) => ({ ...prev, color }))}
                   aria-label={`Select color ${color}`}
-                  className={`h-8 w-8 rounded-full border-2 transition ${
+                  className={`h-7 w-7 rounded-full border-2 sm:h-8 sm:w-8 transition ${
                     formState.color.toLowerCase() === color.toLowerCase()
                       ? 'scale-110 border-ring'
                       : 'border-transparent'
@@ -250,8 +247,10 @@ export const UserTagPage = () => {
           ) : filteredTags.length === 0 ? (
             <EmptyState
               icon={Tag}
-              title="No tags yet"
-              description="Create one above and use it while tracking time entries."
+              title={tags.length === 0 ? 'No tags yet' : 'No tags match'}
+              description={
+                tags.length === 0 ? 'Create one above, then add it when you start the timer.' : 'Try a different search.'
+              }
             />
           ) : (
             <>

@@ -120,37 +120,71 @@ public class AuthController {
 			);
 		}
 
+		String name = signupRequest.name().trim();
+
 		Optional<Users> existingUser = userRepository.findByEmail(normalizedEmail);
 		if (existingUser.isPresent()) {
 			Users currentUser = existingUser.get();
 			if (!currentUser.isEmailVerified()) {
-				verificationCode = issueAndSendEmailVerification(currentUser);
+				verificationCode = restartUnverifiedSignup(currentUser, name, signupRequest.password());
 			}
 			logger.info("Signup requested for existing email: {}", normalizedEmail);
 			return genericSignupAcceptedResponse(verificationCode);
 		}
 
 		Users newUser = new Users();
-		newUser.setName(signupRequest.name().trim());
+		newUser.setName(name);
 		newUser.setEmail(normalizedEmail);
 		newUser.setPassword(passwordEncoder.encode(signupRequest.password()));
 		newUser.setEmailVerified(false);
 		newUser.setOnboardingCompleted(false);
+		Users savedUser;
 		try {
-			Users savedUser = userRepository.save(newUser);
-			logger.info("New user registered: {}", savedUser.getEmail());
-
-			projectService.createDefaultProject(savedUser);
-			verificationCode = issueAndSendEmailVerification(savedUser);
-			return genericSignupAcceptedResponse(verificationCode);
-	    } catch (DataIntegrityViolationException e) {
+			savedUser = userRepository.save(newUser);
+		} catch (DataIntegrityViolationException e) {
+			// Two signups for the same address raced and the other one won the insert.
 			logger.warn("Signup conflict detected for email {}", normalizedEmail);
 			Optional<Users> conflictUser = userRepository.findByEmail(normalizedEmail);
 			if (conflictUser.isPresent() && !conflictUser.get().isEmailVerified()) {
-				verificationCode = issueAndSendEmailVerification(conflictUser.get());
+				verificationCode = restartUnverifiedSignup(conflictUser.get(), name, signupRequest.password());
 			}
 			return genericSignupAcceptedResponse(verificationCode);
-	    }
+		}
+
+		logger.info("New user registered: {}", savedUser.getEmail());
+		ensureDefaultProject(savedUser);
+		verificationCode = issueAndSendEmailVerification(savedUser);
+		return genericSignupAcceptedResponse(verificationCode);
+	}
+
+	/**
+	 * Someone is signing up again with an address that never got verified.
+	 * Take the name and password from this attempt: they are the ones the person
+	 * just typed and will try to sign in with once they verify. Keeping the first
+	 * attempt's password meant a retry after a typo, or after forgetting it, ended
+	 * in "Invalid email or password" straight after a successful verification. It
+	 * also let whoever registered an address first keep their own password on an
+	 * account the inbox owner then verified.
+	 */
+	private String restartUnverifiedSignup(Users user, String name, String rawPassword) {
+		user.setName(name);
+		user.setPassword(passwordEncoder.encode(rawPassword));
+		ensureDefaultProject(user);
+		return issueAndSendEmailVerification(user);
+	}
+
+	/**
+	 * Gives the user their "No Project" project if they do not have it yet. A
+	 * failure here is logged rather than thrown: the account already exists by
+	 * now, and failing the request would leave it without a verification email.
+	 * The next signup attempt or the verification step tries again.
+	 */
+	private void ensureDefaultProject(Users user) {
+		try {
+			projectService.ensureDefaultProject(user);
+		} catch (RuntimeException e) {
+			logger.warn("Could not create the default project for {}", user.getEmail(), e);
+		}
 	}
 
 	// V1
@@ -162,7 +196,7 @@ public class AuthController {
 		try {
 			String normalizedEmail = normalizeEmail(loginRequest.email());
 			Authentication authentication = authenticationManager.authenticate(
-					new UsernamePasswordAuthenticationToken(normalizedEmail, loginRequest.password().trim()));
+					new UsernamePasswordAuthenticationToken(normalizedEmail, loginRequest.password()));
 			SecurityContextHolder.getContext().setAuthentication(authentication);
 			Users user = userRepository.findByEmail(normalizedEmail)
 					.orElseThrow(() -> new UsernameNotFoundException("User not found"));
@@ -370,6 +404,7 @@ public class AuthController {
 		user.setEmailVerifiedAt(Instant.now());
 		clearEmailVerificationState(user);
 		userRepository.save(user);
+		ensureDefaultProject(user);
 
 		return ResponseEntity.ok(Map.of("message", "Email verified successfully. You can now sign in."));
 	}

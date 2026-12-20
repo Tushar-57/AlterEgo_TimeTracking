@@ -84,6 +84,28 @@ public class GlobalApiExceptionHandler {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(payload);
     }
 
+    @ExceptionHandler(ConflictException.class)
+    public ResponseEntity<Map<String, Object>> handleConflict(ConflictException exception) {
+        // Thrown on purpose with a message written for the user ("Project name
+        // already exists"). Without this it fell through to a bare 500.
+        Map<String, Object> payload = new HashMap<>();
+        payload.put("success", false);
+        payload.put("error", "CONFLICT");
+        payload.put("message", exception.getMessage());
+
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(payload);
+    }
+
+    @ExceptionHandler(ResourceNotFoundException.class)
+    public ResponseEntity<Map<String, Object>> handleNotFound(ResourceNotFoundException exception) {
+        Map<String, Object> payload = new HashMap<>();
+        payload.put("success", false);
+        payload.put("error", "NOT_FOUND");
+        payload.put("message", exception.getMessage());
+
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(payload);
+    }
+
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<Map<String, Object>> handleUnreadableBody(HttpMessageNotReadableException exception) {
         // Malformed JSON, a wrong-typed field (e.g. "abc" for a number), or an

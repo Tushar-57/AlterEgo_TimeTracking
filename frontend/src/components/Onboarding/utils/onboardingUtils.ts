@@ -217,3 +217,15 @@ export const loadOnboardingData = (): Partial<OnboardingData> | null => {
     return null;
   }
 };
+/**
+ * The person's own time zone, as their browser reports it. Every plan used to
+ * default to America/New_York, so check-ins and quiet hours were scheduled
+ * against New York time for anyone who did not notice the field.
+ */
+export const browserTimeZone = (): string => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  } catch {
+    return 'UTC';
+  }
+};

@@ -76,7 +76,8 @@ public class OnboardingEntity {
                 dto.getSchedule().getTimezone()
         ));
 
-        List<GoalEntity> goalEntities = dto.getGoals().stream().map(goal -> new GoalEntity(
+        List<GoalEntity> goalEntities = (dto.getGoals() == null ? List.<OnboardingRequestDTO.Goal>of() : dto.getGoals())
+                .stream().map(goal -> new GoalEntity(
                 goal.getId(),
                 goal.getTitle(),
                 goal.getDescription(),
@@ -86,18 +87,7 @@ public class OnboardingEntity {
                 goal.getEndDate(),
                 goal.getEstimatedEffortHours(),
                 goal.getWhyItMatters(),
-                new SmartCriteriaEntity(
-                        goal.getSmartCriteria().getSpecific().isChecked(),
-                        goal.getSmartCriteria().getSpecific().getNote(),
-                        goal.getSmartCriteria().getMeasurable().isChecked(),
-                        goal.getSmartCriteria().getMeasurable().getNote(),
-                        goal.getSmartCriteria().getAchievable().isChecked(),
-                        goal.getSmartCriteria().getAchievable().getNote(),
-                        goal.getSmartCriteria().getRelevant().isChecked(),
-                        goal.getSmartCriteria().getRelevant().getNote(),
-                        goal.getSmartCriteria().getTimeBound().isChecked(),
-                        goal.getSmartCriteria().getTimeBound().getNote()
-                )
+                toSmartCriteriaEntity(goal.getSmartCriteria())
         )).collect(Collectors.toList());
         entity.setGoals(goalEntities);
 
@@ -195,5 +185,31 @@ public class OnboardingEntity {
             return user.getName();
         }
         return "Your Alter Ego";
+    }
+
+    /**
+     * SMART criteria are optional on a goal. A goal sent without them, or with
+     * only some of them, used to fail the whole onboarding save with a
+     * NullPointerException.
+     */
+    private static SmartCriteriaEntity toSmartCriteriaEntity(OnboardingRequestDTO.SmartCriteria criteria) {
+        if (criteria == null) {
+            return new SmartCriteriaEntity(false, null, false, null, false, null, false, null, false, null);
+        }
+        return new SmartCriteriaEntity(
+                isChecked(criteria.getSpecific()), noteOf(criteria.getSpecific()),
+                isChecked(criteria.getMeasurable()), noteOf(criteria.getMeasurable()),
+                isChecked(criteria.getAchievable()), noteOf(criteria.getAchievable()),
+                isChecked(criteria.getRelevant()), noteOf(criteria.getRelevant()),
+                isChecked(criteria.getTimeBound()), noteOf(criteria.getTimeBound())
+        );
+    }
+
+    private static boolean isChecked(OnboardingRequestDTO.SmartCriteriaField field) {
+        return field != null && field.isChecked();
+    }
+
+    private static String noteOf(OnboardingRequestDTO.SmartCriteriaField field) {
+        return field == null ? null : field.getNote();
     }
 }

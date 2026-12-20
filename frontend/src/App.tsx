@@ -1,7 +1,7 @@
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useEffect, useState, useMemo } from 'react';
 import { useBodyScrollLock } from './hooks/useBodyScrollLock';
-import { Brain, Clock, LayoutDashboard, ListChecks, Menu } from 'lucide-react';
+import { Brain, Clock, LayoutDashboard, ListChecks, Menu, Search } from 'lucide-react';
 import Sidebar from './components/Sidebar';
 import TimeTracker from './components/TimeTracker/TimeTracker';
 import LoginClassic from './components/LoginFunctionality';
@@ -18,18 +18,34 @@ import ChatOnboarding from './components/Onboarding/ChatOnboarding';
 import CoachWorkspace from './components/Integration/CoachWorkspace';
 import ProfilePage from './components/Profile/ProfilePage';
 import SettingsPage from './components/Settings/SettingsPage';
-import ConnectedPlaceholderPage from './components/Workspace/ConnectedPlaceholderPage';
+import { ClientsPage, InvoicesPage, ReportsPage } from './components/Workspace/TimePages';
 import CheckupPrompt from './components/checkups/CheckupPrompt';
 import { ChatProvider } from './components/AIChat/ChatContext';
 import FullScreenChat from './components/AIChat/FullScreenChat';
 import ChatToggleButton from './components/AIChat/ChatToggleButton';
-import ThemeToggle from './components/ThemeToggle';
+import CommandPalette from './components/CommandPalette/CommandPalette';
+import ShortcutsDialog from './components/CommandPalette/ShortcutsDialog';
+import FocusMode from './components/Focus/FocusMode';
+import { useGlobalShortcuts } from './components/CommandPalette/useGlobalShortcuts';
+import { openPalette } from './components/CommandPalette/paletteStore';
+import { DocumentTitle, TopBarTimer, useActiveTimerSync, useHyperfocusCheck } from './components/TimerStatus';
+import { useTimeboxAlert } from './components/TimeTracker/timebox';
 import { ThemeProvider } from './context/ThemeContext';
 import { getStoredAuthToken } from './utils/auth';
 import { useNudges } from './hooks/useNudges';
 
+/** A new page starts at the top, instead of wherever the last one was scrolled to. */
+const ScrollToTop = () => {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [pathname]);
+  return null;
+};
+
 const App = () => (
   <Router>
+    <ScrollToTop />
     <ThemeProvider>
       <AuthProvider>
         <Routes>
@@ -49,6 +65,7 @@ const App = () => (
 const ProtectedOnboarding = () => {
   const { isAuthenticated, user, loading, setOnboardingCompleted } = useAuth();
   const location = useLocation();
+  const navigate = useNavigate();
   const onboardingRedoRequested = new URLSearchParams(location.search).get('redo') === 'true';
 
   if (loading) return <LoadingSpinner />;
@@ -61,7 +78,16 @@ const ProtectedOnboarding = () => {
     return <Navigate to="/dashboard" replace />;
   }
 
-  return <ChatOnboarding onComplete={() => setOnboardingCompleted(true)} />;
+  return (
+    <ChatOnboarding
+      onComplete={() => {
+        setOnboardingCompleted(true);
+        // Leave explicitly: on a redo the flag was already true, so the guard
+        // above never fired and the finished flow sat on an empty page.
+        navigate('/dashboard', { replace: true });
+      }}
+    />
+  );
 };
 
 const MOBILE_TABS = [
@@ -70,6 +96,20 @@ const MOBILE_TABS = [
   { label: 'Tasks', to: '/tasks', icon: ListChecks },
   { label: 'Coach', to: '/coach/chat', icon: Brain },
 ];
+
+/** Top-bar title on phones for pages that have no bottom tab. */
+const PAGE_TITLES: Record<string, string> = {
+  '/timer': 'Timer',
+  '/dashboard': 'Dashboard',
+  '/tasks': 'Tasks',
+  '/reports': 'Reports',
+  '/projects': 'Projects',
+  '/clients': 'Clients',
+  '/invoices': 'Invoices',
+  '/tags': 'Tags',
+  '/profile': 'Profile',
+  '/settings': 'Settings',
+};
 
 const ProtectedRoutes = () => {
   const { isAuthenticated, user, loading } = useAuth();
@@ -152,6 +192,14 @@ const ProtectedRoutes = () => {
   // Safe scroll lock using ref-counted hook
   useBodyScrollLock(mobileNavOpen);
 
+  useActiveTimerSync(isAuthenticated && Boolean(user?.onboardingCompleted));
+  useGlobalShortcuts();
+  useHyperfocusCheck();
+  useTimeboxAlert();
+
+  const pageTitle =
+    PAGE_TITLES[location.pathname] ?? (location.pathname.startsWith('/coach') ? 'Coach' : 'Alter Ego');
+
   if (loading) return <LoadingSpinner />;
 
   if (!isAuthenticated) {
@@ -174,15 +222,26 @@ const ProtectedRoutes = () => {
           >
             <Menu className="h-5 w-5" />
           </button>
-          <div className="text-center">
-            <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Alter Ego</p>
-            <p className="text-sm font-semibold text-foreground">{activeMobileTab?.label ?? 'Workspace'}</p>
-          </div>
-          <ThemeToggle className="h-10 w-10 p-0" />
+          <TopBarTimer
+            fallback={
+              <div className="text-center">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Alter Ego</p>
+                <p className="text-sm font-semibold text-foreground">{activeMobileTab?.label ?? pageTitle}</p>
+              </div>
+            }
+          />
+          <button
+            type="button"
+            onClick={() => openPalette('all')}
+            className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-border bg-background text-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
+            aria-label="Search and commands"
+          >
+            <Search className="h-5 w-5" />
+          </button>
         </div>
 
         <Sidebar mobileOpen={mobileNavOpen} onMobileClose={() => setMobileNavOpen(false)} />
-        <main className="ml-0 min-h-0 min-w-0 flex-1 overflow-y-auto pb-[calc(5rem+env(safe-area-inset-bottom))] pt-[calc(4rem+env(safe-area-inset-top))] md:ml-64 md:pb-0 md:pt-0">
+        <main className="ml-0 min-h-0 min-w-0 flex-1 overflow-y-auto pb-[calc(9rem+env(safe-area-inset-bottom))] pt-[calc(4rem+env(safe-area-inset-top))] md:ml-64 md:pb-24 md:pt-0">
           <Routes>
             <Route index element={<Navigate to="/dashboard" replace />} />
             <Route path="/" element={<Navigate to="/dashboard" replace />} />
@@ -190,118 +249,10 @@ const ProtectedRoutes = () => {
             <Route path="/tasks" element={<TaskManager />} />
             <Route path="/analytics" element={<Navigate to="/coach/analytics" replace />} />
             <Route path="/notifications" element={<Navigate to="/coach/notifications" replace />} />
-            <Route
-              path="/reports"
-              element={
-                <ConnectedPlaceholderPage
-                  title="Reports Workspace"
-                  subtitle="Build richer weekly and monthly reporting habits by connecting your analytics and scheduled work in one place."
-                  badge="Reporting"
-                  quickLinks={[
-                    {
-                      label: 'Analytics Dashboard',
-                      to: '/analytics',
-                      description: 'Review trends and performance snapshots.',
-                    },
-                    {
-                      label: 'Calendar Dashboard',
-                      to: '/dashboard',
-                      description: 'Inspect scheduled entries across the week.',
-                    },
-                    {
-                      label: 'Timer',
-                      to: '/timer',
-                      description: 'Capture time blocks that feed reports.',
-                    },
-                    {
-                      label: 'Project Space',
-                      to: '/projects',
-                      description: 'Group report cuts by project/client.',
-                    },
-                  ]}
-                  highlights={[
-                    'Use this section to curate weekly review stories before exporting to clients or your team.',
-                    'Cross-check project workload balance against actual tracked time.',
-                    'Keep recurring reporting habits in sync with your planner and onboarding cadence.',
-                  ]}
-                />
-              }
-            />
+            <Route path="/reports" element={<ReportsPage />} />
             <Route path="/projects" element={<ProjectPage />} />
-            <Route
-              path="/clients"
-              element={
-                <ConnectedPlaceholderPage
-                  title="Clients Workspace"
-                  subtitle="Maintain your client roster and map each account to the projects and tags you are actively tracking."
-                  badge="Client Ops"
-                  quickLinks={[
-                    {
-                      label: 'Projects',
-                      to: '/projects',
-                      description: 'Assign and organize client-facing projects.',
-                    },
-                    {
-                      label: 'Tags',
-                      to: '/tags',
-                      description: 'Standardize labels used across client time entries.',
-                    },
-                    {
-                      label: 'Task Manager',
-                      to: '/tasks',
-                      description: 'Track delivery tasks against each client workflow.',
-                    },
-                    {
-                      label: 'Invoices',
-                      to: '/invoices',
-                      description: 'Prepare next billing view from organized time logs.',
-                    },
-                  ]}
-                  highlights={[
-                    'Track account context before switching to billing and reporting.',
-                    'Define clear naming conventions so projects, tags, and invoices stay aligned.',
-                    'Use client links to quickly jump between planning and execution views.',
-                  ]}
-                />
-              }
-            />
-            <Route
-              path="/invoices"
-              element={
-                <ConnectedPlaceholderPage
-                  title="Invoices Workspace"
-                  subtitle="Prepare invoice-ready context by combining billable entries, project color coding, and client grouping."
-                  badge="Billing"
-                  quickLinks={[
-                    {
-                      label: 'Projects',
-                      to: '/projects',
-                      description: 'Verify billable work grouped by project.',
-                    },
-                    {
-                      label: 'Clients',
-                      to: '/clients',
-                      description: 'Review client context before issuing invoices.',
-                    },
-                    {
-                      label: 'Reports',
-                      to: '/reports',
-                      description: 'Cross-check summaries before billing.',
-                    },
-                    {
-                      label: 'Timer Entries',
-                      to: '/timer',
-                      description: 'Capture missing billable sessions quickly.',
-                    },
-                  ]}
-                  highlights={[
-                    'Use this area to align billing prep with tracked output and client expectations.',
-                    'Reconcile outlier entries before creating invoice narratives.',
-                    'Maintain a clear path from execution logs to invoice decisions.',
-                  ]}
-                />
-              }
-            />
+            <Route path="/clients" element={<ClientsPage />} />
+            <Route path="/invoices" element={<InvoicesPage />} />
             <Route path="/tags" element={<UserTagPage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/profile" element={<ProfilePage />} />
@@ -362,6 +313,10 @@ const ProtectedRoutes = () => {
           </button>
         </nav>
 
+        <CommandPalette />
+        <ShortcutsDialog />
+        <FocusMode />
+        <DocumentTitle page={pageTitle} />
         <CheckupPrompt />
         <FullScreenChat />
         <ChatToggleButton />

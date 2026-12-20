@@ -131,7 +131,8 @@ public class AuthEmailValidationService {
         }
 
         String domain = normalized.substring(separator + 1);
-        if (!domain.matches("^[a-z0-9.-]+\\.[a-z]{2,}$")) {
+        // The TLD may be an internationalised one in punycode (xn--...), which has digits and hyphens.
+        if (!domain.matches("^[a-z0-9.-]+\\.(?:[a-z]{2,}|xn--[a-z0-9-]+)$")) {
             return null;
         }
 

@@ -128,8 +128,9 @@ export default function ForgotPasswordPage() {
         {step === 'request' ? (
           <form className="mt-6 space-y-4" onSubmit={requestReset}>
             <div>
-              <label className="block text-sm font-medium text-auth-ink mb-1">Email</label>
+              <label htmlFor="reset-email" className="block text-sm font-medium text-auth-ink mb-1">Email</label>
               <input
+                id="reset-email"
                 type="email"
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
@@ -137,14 +138,14 @@ export default function ForgotPasswordPage() {
                 autoCapitalize="none"
                 spellCheck={false}
                 placeholder="you@example.com"
-                className="block w-full rounded-lg border border-auth-ink/25 px-3 py-2.5 shadow-sm focus:border-auth-ink focus:outline-none focus:ring-1 focus:ring-auth-ink"
+                className="block w-full bg-transparent text-auth-ink placeholder:text-auth-ink/45 rounded-lg border border-auth-ink/25 px-3 py-2.5 shadow-sm focus:border-auth-ink focus:outline-none focus:ring-1 focus:ring-auth-ink"
               />
             </div>
 
             <button
               type="submit"
               disabled={loading}
-              className="w-full rounded-lg bg-auth-ink px-4 py-2.5 text-sm font-medium text-white transition hover:bg-auth-ink-strong disabled:cursor-not-allowed disabled:opacity-50"
+              className="w-full rounded-lg bg-auth-ink px-4 py-2.5 text-sm font-medium text-auth-card transition hover:bg-auth-ink-strong disabled:cursor-not-allowed disabled:opacity-50"
             >
               {loading ? 'Requesting Code...' : 'Send me a code'}
             </button>
@@ -152,28 +153,30 @@ export default function ForgotPasswordPage() {
         ) : (
           <form className="mt-6 space-y-4" onSubmit={confirmReset}>
             <div>
-              <label className="block text-sm font-medium text-auth-ink mb-1">Email</label>
+              <label htmlFor="reset-email" className="block text-sm font-medium text-auth-ink mb-1">Email</label>
               <input
+                id="reset-email"
                 type="email"
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
                 autoComplete="email"
                 autoCapitalize="none"
                 spellCheck={false}
-                className="block w-full rounded-lg border border-auth-ink/25 px-3 py-2.5 shadow-sm focus:border-auth-ink focus:outline-none focus:ring-1 focus:ring-auth-ink"
+                className="block w-full bg-transparent text-auth-ink placeholder:text-auth-ink/45 rounded-lg border border-auth-ink/25 px-3 py-2.5 shadow-sm focus:border-auth-ink focus:outline-none focus:ring-1 focus:ring-auth-ink"
               />
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-auth-ink mb-1">6-digit code</label>
+              <label htmlFor="reset-6-digit-code" className="block text-sm font-medium text-auth-ink mb-1">6-digit code</label>
               <input
+                id="reset-6-digit-code"
                 type="text"
                 value={code}
                 onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
                 inputMode="numeric"
                 autoComplete="one-time-code"
                 placeholder="123456"
-                className="block w-full rounded-lg border border-auth-ink/25 px-3 py-2.5 shadow-sm focus:border-auth-ink focus:outline-none focus:ring-1 focus:ring-auth-ink"
+                className="block w-full bg-transparent text-auth-ink placeholder:text-auth-ink/45 rounded-lg border border-auth-ink/25 px-3 py-2.5 shadow-sm focus:border-auth-ink focus:outline-none focus:ring-1 focus:ring-auth-ink"
               />
               {devCode && (
                 <p className="mt-1 text-xs text-amber-700">
@@ -183,33 +186,35 @@ export default function ForgotPasswordPage() {
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-auth-ink mb-1">New password</label>
+              <label htmlFor="reset-new-password" className="block text-sm font-medium text-auth-ink mb-1">New password</label>
               <input
+                id="reset-new-password"
                 type="password"
                 value={newPassword}
                 onChange={(event) => setNewPassword(event.target.value)}
                 autoComplete="new-password"
                 placeholder="••••••••••••"
-                className="block w-full rounded-lg border border-auth-ink/25 px-3 py-2.5 shadow-sm focus:border-auth-ink focus:outline-none focus:ring-1 focus:ring-auth-ink"
+                className="block w-full bg-transparent text-auth-ink placeholder:text-auth-ink/45 rounded-lg border border-auth-ink/25 px-3 py-2.5 shadow-sm focus:border-auth-ink focus:outline-none focus:ring-1 focus:ring-auth-ink"
               />
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-auth-ink mb-1">Confirm new password</label>
+              <label htmlFor="reset-confirm-new-password" className="block text-sm font-medium text-auth-ink mb-1">Confirm new password</label>
               <input
+                id="reset-confirm-new-password"
                 type="password"
                 value={confirmPassword}
                 onChange={(event) => setConfirmPassword(event.target.value)}
                 autoComplete="new-password"
                 placeholder="••••••••••••"
-                className="block w-full rounded-lg border border-auth-ink/25 px-3 py-2.5 shadow-sm focus:border-auth-ink focus:outline-none focus:ring-1 focus:ring-auth-ink"
+                className="block w-full bg-transparent text-auth-ink placeholder:text-auth-ink/45 rounded-lg border border-auth-ink/25 px-3 py-2.5 shadow-sm focus:border-auth-ink focus:outline-none focus:ring-1 focus:ring-auth-ink"
               />
             </div>
 
             <button
               type="submit"
               disabled={loading}
-              className="w-full rounded-lg bg-auth-ink px-4 py-2.5 text-sm font-medium text-white transition hover:bg-auth-ink-strong disabled:cursor-not-allowed disabled:opacity-50"
+              className="w-full rounded-lg bg-auth-ink px-4 py-2.5 text-sm font-medium text-auth-card transition hover:bg-auth-ink-strong disabled:cursor-not-allowed disabled:opacity-50"
             >
               {loading ? 'Updating Password...' : 'Update password'}
             </button>
