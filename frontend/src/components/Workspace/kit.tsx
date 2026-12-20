@@ -11,8 +11,8 @@ import { SWATCHES, spanTitle, formatRange, type Range, type Span } from './works
 /** Shared building blocks for the look-back pages, so they read as one product. */
 
 export const PageShell = ({ children, wide = false }: { children: ReactNode; wide?: boolean }) => (
-  <div className="min-h-full bg-background px-4 py-6 sm:px-6 md:px-8">
-    <div className={cn('mx-auto space-y-6', wide ? 'max-w-7xl' : 'max-w-6xl')}>{children}</div>
+  <div className="min-h-full bg-background px-4 py-4 sm:px-6 sm:py-6 md:px-8">
+    <div className={cn('mx-auto space-y-4 sm:space-y-6', wide ? 'max-w-7xl' : 'max-w-6xl')}>{children}</div>
   </div>
 );
 
@@ -27,13 +27,13 @@ export const PageTitle = ({
   description?: ReactNode;
   actions?: ReactNode;
 }) => (
-  <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+  <header className="flex flex-col gap-3 sm:gap-4 lg:flex-row lg:items-end lg:justify-between">
     <div className="flex min-w-0 items-start gap-3">
-      <span className="mt-0.5 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary">
+      <span className="mt-0.5 hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary sm:inline-flex">
         <Icon className="h-5 w-5" />
       </span>
       <div className="min-w-0">
-        <h1 className="text-2xl font-semibold tracking-tight text-foreground">{title}</h1>
+        <h1 className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl">{title}</h1>
         {description ? <p className="mt-0.5 text-sm text-muted-foreground">{description}</p> : null}
       </div>
     </div>
@@ -56,7 +56,7 @@ export const PeriodBar = ({
   onSpan: (span: Span) => void;
   onOffset: (offset: number) => void;
 }) => (
-  <div className="flex flex-wrap items-center gap-2">
+  <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
     <Segmented
       label="Period length"
       value={span}
@@ -66,7 +66,7 @@ export const PeriodBar = ({
         { value: 'month', label: 'Month' },
       ]}
     />
-    <div className="flex items-center rounded-lg border border-border bg-card">
+    <div className="flex min-w-0 flex-1 items-center justify-between rounded-lg border border-border bg-card sm:flex-none">
       <button
         type="button"
         aria-label={`Previous ${span}`}
@@ -75,7 +75,7 @@ export const PeriodBar = ({
       >
         <ChevronLeft className="h-4 w-4" />
       </button>
-      <div className="min-w-[9.5rem] px-2 text-center" title={formatRange(range)}>
+      <div className="min-w-[7.5rem] px-1 text-center sm:min-w-[9.5rem] sm:px-2" title={formatRange(range)}>
         <p className="text-sm font-semibold leading-tight text-foreground">{spanTitle(span, offset, range)}</p>
         {offset > -2 && <p className="text-[11px] leading-tight text-muted-foreground">{formatRange(range)}</p>}
       </div>
@@ -157,9 +157,9 @@ export const StatCard = ({
 }) => {
   const good = change != null && (change === 0 ? null : change > 0 === upIsGood);
   return (
-    <div className="relative min-w-0 overflow-hidden rounded-2xl border border-border bg-card p-4">
+    <div className="relative min-w-0 overflow-hidden rounded-2xl border border-border bg-card p-3 sm:p-4">
       <div className="flex items-center justify-between gap-2">
-        <p className="truncate text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</p>
+        <p className="truncate text-[10px] font-medium uppercase tracking-wide text-muted-foreground sm:text-xs">{label}</p>
         {Icon ? (
           <span
             className="hidden h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground sm:inline-flex"
@@ -169,7 +169,7 @@ export const StatCard = ({
           </span>
         ) : null}
       </div>
-      <p className="mt-1.5 whitespace-nowrap text-2xl font-semibold tabular-nums tracking-tight text-foreground">{value}</p>
+      <p className="mt-1 whitespace-nowrap text-xl font-semibold tabular-nums tracking-tight text-foreground sm:mt-1.5 sm:text-2xl">{value}</p>
       <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
         {change != null && (
           <span

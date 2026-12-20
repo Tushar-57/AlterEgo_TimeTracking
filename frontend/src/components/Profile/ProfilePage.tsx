@@ -720,36 +720,36 @@ const ProfilePage = () => {
         />
 
         <section className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-          <article className="min-w-0 rounded-2xl border border-border bg-card p-4 shadow-sm sm:p-5">
-            <div className="mb-3 inline-flex rounded-lg bg-accent p-2 text-accent-foreground">
+          <article className="min-w-0 rounded-2xl border border-border bg-card p-3 shadow-sm sm:p-5">
+            <div className="mb-3 hidden rounded-lg sm:inline-flex bg-accent p-2 text-accent-foreground">
               <Target className="h-4 w-4" />
             </div>
             <p className="text-xl font-semibold text-foreground sm:text-2xl">{snapshot.goals.length}</p>
-            <p className="text-sm text-muted-foreground">Goals you are working on</p>
+            <p className="text-xs text-muted-foreground sm:text-sm">Goals you are working on</p>
           </article>
 
-          <article className="min-w-0 rounded-2xl border border-border bg-card p-4 shadow-sm sm:p-5">
-            <div className="mb-3 inline-flex rounded-lg bg-accent p-2 text-accent-foreground">
+          <article className="min-w-0 rounded-2xl border border-border bg-card p-3 shadow-sm sm:p-5">
+            <div className="mb-3 hidden rounded-lg sm:inline-flex bg-accent p-2 text-accent-foreground">
               <Clock3 className="h-4 w-4" />
             </div>
             <p className="text-xl font-semibold capitalize text-foreground sm:text-2xl">{formState.checkInFrequency}</p>
-            <p className="text-sm text-muted-foreground">How often you check in</p>
+            <p className="text-xs text-muted-foreground sm:text-sm">How often you check in</p>
           </article>
 
-          <article className="min-w-0 rounded-2xl border border-border bg-card p-4 shadow-sm sm:p-5">
-            <div className="mb-3 inline-flex rounded-lg bg-accent p-2 text-accent-foreground">
+          <article className="min-w-0 rounded-2xl border border-border bg-card p-3 shadow-sm sm:p-5">
+            <div className="mb-3 hidden rounded-lg sm:inline-flex bg-accent p-2 text-accent-foreground">
               <UserRound className="h-4 w-4" />
             </div>
             <p className="text-xl font-semibold text-foreground sm:text-2xl">{snapshot.mentor.archetype}</p>
-            <p className="text-sm text-muted-foreground">How it thinks</p>
+            <p className="text-xs text-muted-foreground sm:text-sm">How it thinks</p>
           </article>
 
-          <article className="min-w-0 rounded-2xl border border-border bg-card p-4 shadow-sm sm:p-5">
-            <div className="mb-3 inline-flex rounded-lg bg-accent p-2 text-accent-foreground">
+          <article className="min-w-0 rounded-2xl border border-border bg-card p-3 shadow-sm sm:p-5">
+            <div className="mb-3 hidden rounded-lg sm:inline-flex bg-accent p-2 text-accent-foreground">
               <Sparkles className="h-4 w-4" />
             </div>
             <p className="truncate text-lg font-semibold text-foreground" title={formState.timezone}>{formState.timezone.split('/').pop()?.replace(/_/g, ' ')}</p>
-            <p className="text-sm text-muted-foreground">Your timezone</p>
+            <p className="text-xs text-muted-foreground sm:text-sm">Your timezone</p>
           </article>
         </section>
 

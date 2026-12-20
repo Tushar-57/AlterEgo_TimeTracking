@@ -978,21 +978,21 @@ const TaskManager = () => {
 
         {isTaskMode && boardLoad !== 'loading' && <NextUpCard />}
 
-        <div className="mb-6 grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
-          <div className={`rounded-xl border ${theme.cardBorder} bg-card p-3 shadow-sm sm:p-4`}>
-            <p className="text-xs uppercase tracking-wide text-muted-foreground">{isTaskMode ? 'Tasks' : 'Habits'}</p>
-            <p className="mt-1 text-xl font-semibold sm:text-2xl text-foreground">{modeStats.total}</p>
+        <div className="mb-5 grid grid-cols-4 gap-2 sm:mb-6 sm:gap-3">
+          <div className={`rounded-xl border ${theme.cardBorder} bg-card px-2.5 py-2 shadow-sm sm:p-4`}>
+            <p className="truncate text-[10px] uppercase tracking-wide text-muted-foreground sm:text-xs">{isTaskMode ? 'Tasks' : 'Habits'}</p>
+            <p className="mt-0.5 text-lg font-semibold sm:mt-1 sm:text-2xl text-foreground">{modeStats.total}</p>
           </div>
           {isTaskMode ? (
-            <div className={`rounded-xl border ${theme.cardBorder} bg-card p-3 shadow-sm sm:p-4`}>
-              <p className="text-xs uppercase tracking-wide text-muted-foreground">Completed</p>
-              <p className="mt-1 text-xl font-semibold sm:text-2xl text-success">{modeStats.completed}</p>
+            <div className={`rounded-xl border ${theme.cardBorder} bg-card px-2.5 py-2 shadow-sm sm:p-4`}>
+              <p className="truncate text-[10px] uppercase tracking-wide text-muted-foreground sm:text-xs"><span className="sm:hidden">Done</span><span className="hidden sm:inline">Completed</span></p>
+              <p className="mt-0.5 text-lg font-semibold sm:mt-1 sm:text-2xl text-success">{modeStats.completed}</p>
             </div>
           ) : (
-            <div className={`rounded-xl border ${theme.cardBorder} bg-card p-3 shadow-sm sm:p-4`}>
-              <p className="text-xs uppercase tracking-wide text-muted-foreground">Kept</p>
+            <div className={`rounded-xl border ${theme.cardBorder} bg-card px-2.5 py-2 shadow-sm sm:p-4`}>
+              <p className="truncate text-[10px] uppercase tracking-wide text-muted-foreground sm:text-xs">Kept</p>
               <p
-                className={`mt-1 text-2xl font-semibold ${
+                className={`mt-0.5 text-lg font-semibold sm:mt-1 sm:text-2xl ${
                   modeStats.followThrough30d === null
                     ? 'text-foreground'
                     : modeStats.followThrough30d >= 50
@@ -1002,29 +1002,29 @@ const TaskManager = () => {
               >
                 {modeStats.followThrough30d === null ? '—' : `${modeStats.followThrough30d}%`}
               </p>
-              <p className="text-xs text-muted-foreground">last 30 days</p>
+              <p className="hidden text-xs text-muted-foreground sm:block">last 30 days</p>
             </div>
           )}
           {isTaskMode ? (
-            <div className={`rounded-xl border ${theme.cardBorder} bg-card p-3 shadow-sm sm:p-4`}>
-              <p className="text-xs uppercase tracking-wide text-muted-foreground">Due within 3 days</p>
-              <p className={`mt-1 text-2xl font-semibold ${modeStats.dueSoon > 0 ? 'text-warning' : 'text-foreground'}`}>{modeStats.dueSoon}</p>
+            <div className={`rounded-xl border ${theme.cardBorder} bg-card px-2.5 py-2 shadow-sm sm:p-4`}>
+              <p className="truncate text-[10px] uppercase tracking-wide text-muted-foreground sm:text-xs"><span className="sm:hidden">Due soon</span><span className="hidden sm:inline">Due within 3 days</span></p>
+              <p className={`mt-0.5 text-lg font-semibold sm:mt-1 sm:text-2xl ${modeStats.dueSoon > 0 ? 'text-warning' : 'text-foreground'}`}>{modeStats.dueSoon}</p>
             </div>
           ) : (
-            <div className={`rounded-xl border ${theme.cardBorder} bg-card p-3 shadow-sm sm:p-4`}>
-              <p className="text-xs uppercase tracking-wide text-muted-foreground">Done today</p>
-              <p className="mt-1 text-xl font-semibold sm:text-2xl text-foreground">{modeStats.completedTodayCount}</p>
+            <div className={`rounded-xl border ${theme.cardBorder} bg-card px-2.5 py-2 shadow-sm sm:p-4`}>
+              <p className="truncate text-[10px] uppercase tracking-wide text-muted-foreground sm:text-xs">Done today</p>
+              <p className="mt-0.5 text-lg font-semibold sm:mt-1 sm:text-2xl text-foreground">{modeStats.completedTodayCount}</p>
             </div>
           )}
           {isTaskMode ? (
-            <div className={`rounded-xl border ${theme.cardBorder} bg-card p-3 shadow-sm sm:p-4`}>
-              <p className="text-xs uppercase tracking-wide text-muted-foreground">Average effort</p>
-              <p className="mt-1 text-xl font-semibold sm:text-2xl text-foreground">{formatDuration(modeStats.averageEstimatedDurationMinutes)}</p>
+            <div className={`rounded-xl border ${theme.cardBorder} bg-card px-2.5 py-2 shadow-sm sm:p-4`}>
+              <p className="truncate text-[10px] uppercase tracking-wide text-muted-foreground sm:text-xs"><span className="sm:hidden">Avg size</span><span className="hidden sm:inline">Average effort</span></p>
+              <p className="mt-0.5 text-lg font-semibold sm:mt-1 sm:text-2xl text-foreground">{formatDuration(modeStats.averageEstimatedDurationMinutes)}</p>
             </div>
           ) : (
-            <div className={`rounded-xl border ${theme.cardBorder} bg-card p-3 shadow-sm sm:p-4`}>
-              <p className="text-xs uppercase tracking-wide text-muted-foreground">Best streak</p>
-              <p className="mt-1 text-xl font-semibold sm:text-2xl text-foreground">{modeStats.highestStreak}</p>
+            <div className={`rounded-xl border ${theme.cardBorder} bg-card px-2.5 py-2 shadow-sm sm:p-4`}>
+              <p className="truncate text-[10px] uppercase tracking-wide text-muted-foreground sm:text-xs">Best streak</p>
+              <p className="mt-0.5 text-lg font-semibold sm:mt-1 sm:text-2xl text-foreground">{modeStats.highestStreak}</p>
             </div>
           )}
         </div>

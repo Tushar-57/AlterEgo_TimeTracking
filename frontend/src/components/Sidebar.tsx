@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import type { LucideIcon } from 'lucide-react';
 import {
@@ -95,11 +95,23 @@ const Sidebar = ({ mobileOpen, onMobileClose }: SidebarProps) => {
   const { logout, user } = useAuth();
   const location = useLocation();
 
+  // Close the phone drawer after navigating. Only a change of page counts:
+  // reacting to mobileOpen too closed the drawer the moment it opened.
+  const lastPath = useRef(location.pathname);
   useEffect(() => {
-    if (mobileOpen) {
-      onMobileClose();
-    }
-  }, [location.pathname, mobileOpen, onMobileClose]);
+    if (lastPath.current === location.pathname) return;
+    lastPath.current = location.pathname;
+    onMobileClose();
+  }, [location.pathname, onMobileClose]);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onMobileClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [mobileOpen, onMobileClose]);
 
   return (
     <>

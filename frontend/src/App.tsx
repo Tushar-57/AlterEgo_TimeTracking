@@ -26,6 +26,7 @@ import CheckupPrompt from './components/checkups/CheckupPrompt';
 import { ChatProvider } from './components/AIChat/ChatContext';
 import FullScreenChat from './components/AIChat/FullScreenChat';
 import ChatToggleButton from './components/AIChat/ChatToggleButton';
+import { MobileNav } from './components/MobileNav';
 import CommandPalette from './components/CommandPalette/CommandPalette';
 import ShortcutsDialog from './components/CommandPalette/ShortcutsDialog';
 import FocusMode from './components/Focus/FocusMode';
@@ -244,7 +245,7 @@ const ProtectedRoutes = () => {
         </div>
 
         <Sidebar mobileOpen={mobileNavOpen} onMobileClose={() => setMobileNavOpen(false)} />
-        <main className="ml-0 min-h-0 min-w-0 flex-1 overflow-y-auto pb-[calc(9rem+env(safe-area-inset-bottom))] pt-[calc(4rem+env(safe-area-inset-top))] md:ml-64 md:pb-24 md:pt-0">
+        <main className="ml-0 min-h-0 min-w-0 flex-1 overflow-y-auto pb-[calc(6.5rem+env(safe-area-inset-bottom))] pt-[calc(4rem+env(safe-area-inset-top))] md:ml-64 md:pb-24 md:pt-0">
           <Routes>
             <Route index element={<Navigate to="/dashboard" replace />} />
             <Route path="/" element={<Navigate to="/dashboard" replace />} />
@@ -284,37 +285,7 @@ const ProtectedRoutes = () => {
           </Routes>
         </main>
 
-        <nav className="fixed bottom-0 left-0 right-0 z-30 grid grid-cols-5 border-t border-border bg-card/95 px-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] pt-1 backdrop-blur-xl md:hidden">
-          {MOBILE_TABS.map((tab) => {
-            const isActive = location.pathname === tab.to || location.pathname.startsWith(`${tab.to}/`);
-            return (
-              <button
-                key={tab.to}
-                type="button"
-                onClick={() => {
-                  navigate(tab.to);
-                  setMobileNavOpen(false);
-                }}
-                className={`flex flex-col items-center justify-center gap-1 rounded-lg py-2 text-[11px] font-medium transition-colors ${
-                  isActive
-                    ? 'bg-primary text-primary-foreground shadow-sm'
-                    : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
-                }`}
-              >
-                <tab.icon className="h-4 w-4" />
-                {tab.label}
-              </button>
-            );
-          })}
-          <button
-            type="button"
-            onClick={() => setMobileNavOpen(true)}
-            className="flex flex-col items-center justify-center gap-1 rounded-lg py-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
-          >
-            <Menu className="h-4 w-4" />
-            More
-          </button>
-        </nav>
+        <MobileNav onMore={() => setMobileNavOpen(true)} moreOpen={mobileNavOpen} />
 
         <CommandPalette />
         <ShortcutsDialog />

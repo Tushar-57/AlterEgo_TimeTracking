@@ -160,10 +160,11 @@ export const TodayBand = ({ refreshOn }: { refreshOn?: unknown }) => {
     );
   }
 
+  // Phones: one swipeable row, so the calendar is a thumb away instead of three cards down.
   return (
-    <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+    <div className="no-scrollbar -mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 lg:mx-0 lg:grid lg:snap-none lg:grid-cols-3 lg:gap-4 lg:overflow-visible lg:px-0">
       {/* Today */}
-      <section className="rounded-2xl border border-border bg-card p-4">
+      <section className="w-[86%] shrink-0 snap-center rounded-2xl border border-border bg-card p-4 sm:w-[60%] lg:w-auto">
         <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
           Today
         </h2>
@@ -190,7 +191,7 @@ export const TodayBand = ({ refreshOn }: { refreshOn?: unknown }) => {
       </section>
 
       {/* Commitments */}
-      <section className="rounded-2xl border border-border bg-card p-4">
+      <section className="w-[86%] shrink-0 snap-center rounded-2xl border border-border bg-card p-4 sm:w-[60%] lg:w-auto">
         <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
           What you said you&rsquo;d do
         </h2>
@@ -244,7 +245,7 @@ export const TodayBand = ({ refreshOn }: { refreshOn?: unknown }) => {
       </section>
 
       {/* Goals against reality */}
-      <section className="rounded-2xl border border-border bg-card p-4">
+      <section className="w-[86%] shrink-0 snap-center rounded-2xl border border-border bg-card p-4 sm:w-[60%] lg:w-auto">
         <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
           Last 7 days, against what matters
         </h2>

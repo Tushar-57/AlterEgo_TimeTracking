@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, Copy, Pencil, Play, Plus, Search, Timer, Trash2, X } from 'lucide-react';
 import { useToast } from '../hooks/use-toast';
 import { useNow } from '../hooks/useNow';
@@ -88,6 +88,7 @@ const greeting = (date: Date) => {
  */
 export const Dashboard = () => {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { toast } = useToast();
   const nowMs = useNow(true, 30_000);
   const now = useMemo(() => new Date(nowMs), [nowMs]);
@@ -296,6 +297,21 @@ export const Dashboard = () => {
   };
 
   const openAdd = () => openAddOn(days.some((day) => sameDay(day, now)) ? now : days[0]);
+
+  // /dashboard?add=1 comes from the phone's quick-add button.
+  const wantsAdd = searchParams.get('add') === '1';
+  useEffect(() => {
+    if (!wantsAdd) return;
+    setSearchParams(
+      (params) => {
+        params.delete('add');
+        return params;
+      },
+      { replace: true }
+    );
+    openAddOn(new Date());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantsAdd]);
 
   const openEntry = (entry: Entry) => {
     setMenu(null);

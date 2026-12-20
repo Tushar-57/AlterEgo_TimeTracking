@@ -571,3 +571,11 @@ html, body, #root {
     transparent 4px 8px
   );
 }
+
+/* Horizontal strips on phones that scroll by swipe: no bar under them. */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
