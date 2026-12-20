@@ -1024,7 +1024,8 @@ const CheckupPrompt = () => {
 
   if (!isExpanded) {
     return (
-      <div className="pointer-events-none fixed inset-x-0 top-0 z-40 flex justify-center px-3 pt-[calc(4.25rem+env(safe-area-inset-top))] md:justify-end md:px-4 md:pt-4">
+      // Bottom corner, out of the way of every page's header buttons.
+      <div className="pointer-events-none fixed inset-x-0 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-40 flex justify-center px-3 animate-in fade-in-0 slide-in-from-bottom-4 md:bottom-24 md:justify-end md:px-8">
         <div className="pointer-events-auto flex w-full max-w-[420px] items-center gap-3 rounded-xl border border-border bg-card px-3 py-2.5 shadow-lg">
           <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-surface text-primary">
             <BellRing className="h-4 w-4" />
@@ -1058,7 +1059,7 @@ const CheckupPrompt = () => {
   }
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-40 flex items-start justify-center px-3 pb-[calc(5.5rem+env(safe-area-inset-bottom))] pt-[calc(4.25rem+env(safe-area-inset-top))] md:justify-end md:px-4 md:pb-4 md:pt-4">
+    <div className="pointer-events-none fixed inset-0 z-40 flex items-end justify-center px-3 pb-[calc(5.5rem+env(safe-area-inset-bottom))] pt-[calc(4.25rem+env(safe-area-inset-top))] md:justify-end md:px-8 md:pb-24 md:pt-4">
       <div className="pointer-events-auto flex max-h-[min(82vh,760px)] w-full max-w-[420px] flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl">
         <div className="flex items-center justify-between gap-3 border-b border-border bg-surface px-4 py-3">
           <div className="flex min-w-0 items-center gap-2">

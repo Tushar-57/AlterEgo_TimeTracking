@@ -246,6 +246,12 @@ const ProtectedRoutes = () => {
 
         <Sidebar mobileOpen={mobileNavOpen} onMobileClose={() => setMobileNavOpen(false)} />
         <main className="ml-0 min-h-0 min-w-0 flex-1 overflow-y-auto pb-[calc(6.5rem+env(safe-area-inset-bottom))] pt-[calc(4rem+env(safe-area-inset-top))] md:ml-64 md:pb-24 md:pt-0">
+          {/* A short fade between sections. Keyed by the first path segment so the
+              Coach views, which share an iframe, are not reloaded. */}
+          <div
+            key={location.pathname.split('/')[1] || 'home'}
+            className="min-h-full animate-in fade-in-0 slide-in-from-bottom-1 duration-300 motion-reduce:animate-none"
+          >
           <Routes>
             <Route index element={<Navigate to="/dashboard" replace />} />
             <Route path="/" element={<Navigate to="/dashboard" replace />} />
@@ -283,6 +289,7 @@ const ProtectedRoutes = () => {
             <Route path="/dashboard" element={<Dashboard />} />
             <Route path="*" element={<Navigate to="/dashboard" replace />} />
           </Routes>
+          </div>
         </main>
 
         <MobileNav onMore={() => setMobileNavOpen(true)} moreOpen={mobileNavOpen} />

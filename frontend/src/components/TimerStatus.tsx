@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Loader2, Play, Sparkles, Square } from 'lucide-react';
 import { ToastAction } from './ui/toast';
@@ -7,6 +7,7 @@ import { useNow } from '../hooks/useNow';
 import { formatElapsed, refreshActiveTimer, stopTimer, useActiveTimer } from '../store/activeTimer';
 import { openPalette } from './CommandPalette/paletteStore';
 import { openFocus, useFocus } from './Focus/focusStore';
+import { addDays, entrySeconds, fetchEntries, formatDuration, isMarker, loadPrefs, startOfDay, type Entry } from './TimeTracker/timerData';
 
 const HYPERFOCUS_FIRST_MIN = 90;
 const HYPERFOCUS_EVERY_MIN = 45;
@@ -117,9 +118,66 @@ const Dot = ({ color }: { color: string | null }) => (
 export const SidebarTimer = () => (
   <div>
     <FocusReturn />
+    <TodayProgress />
     <SidebarTimerCard />
   </div>
 );
+
+/**
+ * Always-there answer to "how am I doing today?": tracked so far against the
+ * daily goal, counting the running timer live.
+ */
+const TodayProgress = () => {
+  const timer = useActiveTimer((state) => state.timer);
+  const externalVersion = useActiveTimer((state) => state.externalVersion);
+  const [entries, setEntries] = useState<Entry[] | null>(null);
+  const now = useNow(Boolean(timer), 15_000);
+  const timerId = timer?.id ?? null;
+
+  useEffect(() => {
+    let alive = true;
+    const today = startOfDay(new Date());
+    fetchEntries(today, addDays(today, 1))
+      .then((list) => alive && setEntries(list.filter((entry) => !isMarker(entry))))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [timerId, externalVersion]);
+
+  if (!entries) return null;
+  const goal = Math.max(1, loadPrefs().dailyGoal) * 60;
+  let seconds = 0;
+  for (const entry of entries) {
+    if (timer && entry.id === timer.id) continue;
+    seconds += entrySeconds(entry, now);
+  }
+  if (timer) seconds += Math.max(0, (now - timer.start.getTime()) / 1000);
+  const ratio = Math.min(1, seconds / goal);
+  const met = seconds >= goal;
+
+  return (
+    <Link
+      to="/reports"
+      className="mb-2 block rounded-xl px-2 py-1.5 transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      title="Tracked today against your daily goal"
+    >
+      <div className="flex items-baseline justify-between text-xs">
+        <span className="font-medium text-muted-foreground">Today</span>
+        <span className="tabular-nums text-muted-foreground">
+          <span className={met ? 'font-semibold text-success' : 'font-semibold text-foreground'}>{formatDuration(seconds)}</span> /{' '}
+          {formatDuration(goal)}
+        </span>
+      </div>
+      <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">
+        <div
+          className={`h-full rounded-full transition-[width] duration-700 ${met ? 'bg-success' : 'bg-primary'}`}
+          style={{ width: `${ratio * 100}%` }}
+        />
+      </div>
+    </Link>
+  );
+};
 
 const SidebarTimerCard = () => {
   const { timer, busy } = useActiveTimer();

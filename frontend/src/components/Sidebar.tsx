@@ -51,7 +51,7 @@ const NavItem = ({ icon: Icon, label, to, external, onNavigate }: NavItemProps) 
       aria-current={isActive ? 'page' : undefined}
       aria-label={external ? `${label} (opens Coach)` : undefined}
       title={external ? 'Opens the Coach workspace' : shortcut ? `${label} · G then ${shortcut}` : undefined}
-      className={`group relative flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+      className={`group relative flex items-center gap-3 rounded-lg px-3 py-1.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
         isActive
           ? 'bg-primary/10 font-semibold text-foreground before:absolute before:inset-y-1.5 before:left-0 before:w-[3px] before:rounded-full before:bg-primary'
           : 'font-medium text-muted-foreground hover:bg-accent hover:text-accent-foreground'
@@ -164,7 +164,7 @@ const Sidebar = ({ mobileOpen, onMobileClose }: SidebarProps) => {
           </span>
         </button>
 
-        <nav className="-mx-1 flex min-h-0 flex-1 flex-col overflow-y-auto px-1" aria-label="Main">
+        <nav className="no-scrollbar -mx-1 flex min-h-0 flex-1 flex-col overflow-y-auto px-1" aria-label="Main">
           <NavGroup label="Overview">
             <NavItem icon={Timer} label="Timer" to="/timer" onNavigate={onMobileClose} />
             <NavItem icon={LayoutDashboard} label="Dashboard" to="/dashboard" onNavigate={onMobileClose} />

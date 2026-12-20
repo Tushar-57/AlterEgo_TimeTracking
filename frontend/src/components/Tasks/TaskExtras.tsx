@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Check, ListPlus, Loader2, Play, Plus, Sparkles, Square, X } from 'lucide-react';
 import { useToast } from '../../hooks/use-toast';
 import { useNow } from '../../hooks/useNow';
@@ -80,9 +80,30 @@ export const TaskTimerButtons = ({ task }: { task: Task }) => {
  * Break a task into steps small enough to start without thinking. Each tick is
  * a visible win; the bar shows how far along it is.
  */
-export const TaskSteps = ({ task }: { task: Task }) => {
+export const TaskSteps = ({
+  task,
+  startAdding = false,
+  onEmpty,
+}: {
+  task: Task;
+  /** Open straight on the add-a-step field. */
+  startAdding?: boolean;
+  /** Called when the field closes and there are still no steps. */
+  onEmpty?: () => void;
+}) => {
   const steps = task.steps ?? [];
-  const [adding, setAdding] = useState(false);
+  const [adding, setAddingState] = useState(startAdding);
+  const inputRef = useRef<HTMLInputElement>(null);
+  // Deferred: a menu that opened this panel hands focus back as it closes.
+  useEffect(() => {
+    if (!startAdding) return;
+    const id = window.setTimeout(() => inputRef.current?.focus(), 60);
+    return () => window.clearTimeout(id);
+  }, [startAdding]);
+  const setAdding = (next: boolean) => {
+    setAddingState(next);
+    if (!next && steps.length === 0) onEmpty?.();
+  };
   const [value, setValue] = useState('');
   const done = steps.filter((step) => step.done).length;
 
@@ -106,7 +127,7 @@ export const TaskSteps = ({ task }: { task: Task }) => {
   };
 
   return (
-    <div className="mt-3 rounded-xl border border-border bg-muted/30 p-3">
+    <div className="mt-2 rounded-xl border border-border bg-muted/30 p-2.5">
       {steps.length > 0 && (
         <div className="mb-2 flex items-center gap-3">
           <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted" aria-hidden="true">
@@ -166,7 +187,8 @@ export const TaskSteps = ({ task }: { task: Task }) => {
       >
         <Plus className="ml-1.5 h-4 w-4 shrink-0 text-muted-foreground" />
         <input
-          autoFocus={adding && steps.length === 0}
+          ref={inputRef}
+          autoFocus={adding && !startAdding}
           value={value}
           onChange={(event) => setValue(event.target.value)}
           onBlur={() => steps.length === 0 && !value.trim() && setAdding(false)}

@@ -1,19 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  CalendarDays,
-  Check,
-  CheckCircle2,
   ChevronDown,
-  Edit3,
-  Flag,
   ListChecks,
   ListTodo,
   Plus,
   Repeat,
   Search,
   Sparkles,
-  Target,
-  Trash2,
 } from 'lucide-react';
 import {
   CartesianGrid,
@@ -43,7 +36,7 @@ import { useToast } from '../hooks/use-toast';
 import { celebrate } from '../lib/celebrate';
 import { NextUpCard } from './Tasks/NextUpCard';
 import { QuickAddBar } from './Tasks/QuickAddBar';
-import { TaskSteps, TaskTimerButtons } from './Tasks/TaskExtras';
+import { TaskRow } from './Tasks/TaskRow';
 
 type DraftTask = {
   type: TaskType;
@@ -129,11 +122,6 @@ type HabitSyncPayload = {
   }>;
 };
 
-const priorityStyles: Record<TaskPriority, string> = {
-  low: 'bg-secondary text-secondary-foreground',
-  medium: 'bg-warning/15 text-warning',
-  high: 'bg-destructive/10 text-destructive',
-};
 
 const priorityLabels: Record<TaskPriority, string> = { low: 'Low', medium: 'Medium', high: 'High' };
 
@@ -441,22 +429,6 @@ const formatDuration = (minutes: number) => {
   return safeMinutes > 0 && safeMinutes < 60 ? `${safeMinutes}m` : formatMinutesAsHoursMinutes(safeMinutes);
 };
 
-const formatDate = (value?: string) => {
-  if (!value) {
-    return 'Not set';
-  }
-
-  const parsed = parseDateKey(value.slice(0, 10));
-  if (Number.isNaN(parsed.getTime())) {
-    return 'Not set';
-  }
-
-  return parsed.toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  });
-};
 
 const isCompletedToday = (task: Task) => task.completedDates.includes(toDateKey(new Date()));
 
@@ -1320,176 +1292,39 @@ const TaskManager = () => {
                   </button>
                 )}
                 {!collapsed && (
-                <div className="space-y-2">
+                <ul className="-mx-2 space-y-0.5 sm:-mx-3">
             {group.tasks.map((task) => {
-              const taskType = normalizeTaskType(task.type);
-              const completedToday = taskType === 'habit' && isCompletedToday(task);
-              const isSampleHabit = taskType === 'habit' && task.tags.some((tag) => tag.toLowerCase() === 'sample');
+              const completedToday = normalizeTaskType(task.type) === 'habit' && isCompletedToday(task);
+              const done = normalizeTaskType(task.type) === 'habit' ? completedToday : task.status === 'completed';
               return (
-                <div key={task.id} className={`rounded-xl border ${theme.cardBorder} bg-card p-3.5 transition hover:shadow-md ${task.status === 'completed' && taskType === 'todo' ? 'opacity-70' : ''}`}>
-                  <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h3
-                          className={`min-w-0 break-words text-base font-semibold ${
-                            taskType === 'todo' && task.status === 'completed'
-                              ? 'text-muted-foreground line-through'
-                              : 'text-foreground'
-                          }`}
-                        >
-                          {task.title}
-                        </h3>
-                        {isSampleHabit && (
-                          <span className="rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">Sample habit</span>
-                        )}
-                        <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${priorityStyles[task.priority]}`}>
-                          {priorityLabels[task.priority]}
-                        </span>
-                      </div>
-
-                      {task.description && <p className="mt-2 text-sm text-muted-foreground">{task.description}</p>}
-
-                      <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                        <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1">
-                          <Flag className="h-3.5 w-3.5" />
-                          {task.timeSpent > 0
-                            ? `${formatDuration(task.timeSpent)} of ${formatDuration(task.estimatedDuration)}`
-                            : `About ${formatDuration(task.estimatedDuration)}`}
-                        </span>
-
-                        {task.projectId && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-1 text-primary">
-                            <Target className="h-3.5 w-3.5" />
-                            {projectNameById.get(task.projectId) || 'Project'}
-                          </span>
-                        )}
-
-                        {taskType === 'todo' ? (
-                          <>
-                            {task.deadline && (
-                              <span
-                                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 ${
-                                  isOverdue(task) ? 'bg-destructive/10 font-medium text-destructive' : 'bg-muted'
-                                }`}
-                              >
-                                <CalendarDays className="h-3.5 w-3.5" />
-                                {isOverdue(task) ? 'Overdue since' : 'Due'} {formatDate(task.deadline)}
-                              </span>
-                            )}
-                            {task.followUpDate && (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1">
-                                <Target className="h-3.5 w-3.5" />
-                                Follow up {formatDate(task.followUpDate)}
-                              </span>
-                            )}
-                          </>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-1 text-primary">
-                            <Repeat className="h-3.5 w-3.5" />
-                            Streak {task.currentStreak}/{task.streakTarget || 1}
-                          </span>
-                        )}
-                      </div>
-
-                      {task.tags.length > 0 && (
-                        <div className="mt-3 flex flex-wrap gap-2">
-                          {task.tags.map((tagValue) => (
-                            <span key={`${task.id}-${tagValue}`} className="rounded-full bg-muted px-2.5 py-1 text-xs text-muted-foreground">
-                              {tagValue}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-
-                      {taskType === 'todo' && <TaskSteps task={task} />}
-
-                      {task.noteToAI && (
-                        <div className="mt-3 rounded-xl border border-primary/20 bg-accent p-3 text-xs text-muted-foreground">
-                          <p className="inline-flex items-center gap-1 font-medium text-foreground">
-                            <Sparkles className="h-3.5 w-3.5 text-primary" />
-                            Note for your alter ego
-                          </p>
-                          <p className="mt-1 whitespace-pre-wrap">{task.noteToAI}</p>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2 md:shrink-0 md:flex-nowrap md:justify-end">
-                      {taskType === 'habit' ? (
-                        <button
-                          type="button"
-                          aria-pressed={completedToday}
-                          onClick={(event) => {
-                            if (!completedToday) celebrate(event.currentTarget);
-                            toggleTaskCompletion(task.id);
-                          }}
-                          className={`inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm font-medium transition ${
-                            completedToday
-                              ? 'bg-success text-success-foreground hover:bg-success/90'
-                              : 'bg-primary text-primary-foreground hover:bg-primary/90'
-                          }`}
-                        >
-                          <Check className="h-4 w-4" />
-                          {completedToday ? 'Done today' : 'Tick off today'}
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={(event) => {
-                            if (task.status !== 'completed') celebrate(event.currentTarget);
-                            toggleTaskCompletion(task.id);
-                          }}
-                          className={`inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm font-medium transition ${
-                            task.status === 'completed'
-                              ? 'border border-border bg-card text-foreground hover:bg-accent'
-                              : 'bg-success text-success-foreground hover:bg-success/90'
-                          }`}
-                        >
-                          <CheckCircle2 className="h-4 w-4" />
-                          {task.status === 'completed' ? 'Reopen' : 'Complete'}
-                        </button>
-                      )}
-
-                      {taskType === 'todo' && (
-                        <select
-                          aria-label={`Status of ${task.title}`}
-                          value={task.status}
-                          onChange={(event) => updateTaskStatus(task.id, event.target.value as TaskStatus)}
-                          className="hidden min-w-[7.5rem] flex-1 rounded-lg sm:block md:flex-none border border-input bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        >
-                          <option value="todo">To do</option>
-                          <option value="in-progress">In progress</option>
-                          <option value="completed">Done</option>
-                        </select>
-                      )}
-
-                      {taskType === 'todo' && task.status !== 'completed' && <TaskTimerButtons task={task} />}
-
-                      <button
-                        type="button"
-                        onClick={() => openEdit(task)}
-                        aria-label={`Edit ${task.title}`}
-                        title="Edit"
-                        className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground transition hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        <Edit3 className="h-4 w-4" />
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => removeWithUndo(task)}
-                        aria-label={`Remove ${task.title}`}
-                        title="Remove"
-                        className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  </div>
-                </div>
+                <TaskRow
+                  key={task.id}
+                  task={{ ...task, type: normalizeTaskType(task.type) }}
+                  projectName={task.projectId ? projectNameById.get(task.projectId) || 'Project' : undefined}
+                  completedToday={completedToday}
+                  onToggle={(event) => {
+                    if (!done) celebrate(event.currentTarget);
+                    toggleTaskCompletion(task.id);
+                    // A finished task folds into Done; keep a mis-tap one click from undone.
+                    if (!done && normalizeTaskType(task.type) === 'todo') {
+                      toast({
+                        title: 'Done',
+                        description: task.title,
+                        action: (
+                          <ToastAction altText="Undo" onClick={() => toggleTaskCompletion(task.id)}>
+                            Undo
+                          </ToastAction>
+                        ),
+                      });
+                    }
+                  }}
+                  onStatus={(status) => updateTaskStatus(task.id, status)}
+                  onEdit={() => openEdit(task)}
+                  onRemove={() => removeWithUndo(task)}
+                />
               );
             })}
-                </div>
+                </ul>
                 )}
               </section>
               );
