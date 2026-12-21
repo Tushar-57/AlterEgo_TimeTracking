@@ -14,6 +14,7 @@ import { EntryList } from './EntryList';
 import { Popover } from './Pickers';
 import { SyncStatusBanner } from './SyncStatusBanner';
 import { DaySummary, PickUpAgain, ProjectSplit } from './TimerInsights';
+import { TimerPlan } from './TimerPlan';
 import { SleepCard } from '../Sleep/SleepCard';
 import { TrackerBar, type Suggestion, type TrackerBarHandle } from './TrackerBar';
 import {
@@ -575,6 +576,7 @@ export default function TimeTracker() {
               goalMinutes={prefs.dailyGoal}
               onGoalChange={(minutes) => setPrefs({ dailyGoal: minutes })}
             />
+            {isToday && <TimerPlan />}
             <PickUpAgain suggestions={suggestions} projects={projects} onStart={(item) => void startFrom(item)} />
             <ProjectSplit entries={dayEntries} now={now} />
             {/* Sign-off / wake-up live in the sleep card, which also plans tonight. */}
