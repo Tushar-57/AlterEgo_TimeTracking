@@ -5,7 +5,8 @@ import { Skeleton } from '../ui';
 import { useAuth } from '../../context/AuthContext';
 import { authHeaders } from '../../lib/http';
 import { loadTaskBoard, useTaskBoardStatus } from '../../store/taskBoardSync';
-import { useActiveTimer } from '../../store/activeTimer';
+import { projectIdForTimer, switchTimer, useActiveTimer } from '../../store/activeTimer';
+import { useToast } from '../../hooks/use-toast';
 import { plannedFor, toDateKey, useTaskStore } from '../../store/taskStore';
 import { fetchTrackedEntries, type TrackedEntry } from '../Workspace/trackedTime';
 
@@ -38,7 +39,7 @@ const formatHours = (value: number) => {
   const minutes = Math.round(value);
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
-  if (hours === 0) return minutes === 0 ? '0h' : `${rest}m`;
+  if (hours === 0) return minutes === 0 ? (value > 0 ? '<1m' : '0m') : `${rest}m`;
   return rest === 0 ? `${hours}h` : `${hours}h ${rest}m`;
 };
 
@@ -61,6 +62,8 @@ export const TodayBand = ({ refreshOn }: { refreshOn?: unknown }) => {
   // Starts and stops from the sidebar or command menu change today's total.
   const timerVersion = useActiveTimer((state) => state.externalVersion);
   const timerRunning = useActiveTimer((state) => Boolean(state.timer));
+  const timerBusy = useActiveTimer((state) => state.busy);
+  const { toast } = useToast();
 
   useEffect(() => {
     void loadTaskBoard(email);
@@ -119,6 +122,21 @@ export const TodayBand = ({ refreshOn }: { refreshOn?: unknown }) => {
   const plan = plannedFor(tasks, today);
   const planDone = plan.filter((task) => task.status === 'completed').length;
   const planLeft = plan.filter((task) => task.status !== 'completed');
+  const nextPlanned = planLeft[0] ?? null;
+
+  const startPlanned = async () => {
+    if (!nextPlanned) return;
+    const result = await switchTimer(nextPlanned.title, {
+      taskId: nextPlanned.id,
+      projectId: projectIdForTimer(nextPlanned.projectId),
+    });
+    if (!result.ok) {
+      toast({ title: 'Couldn’t start the timer', description: result.message, variant: 'destructive' });
+      return;
+    }
+    if (nextPlanned.status === 'todo') useTaskStore.getState().updateTaskStatus(nextPlanned.id, 'in-progress');
+    toast({ title: 'Tracking', description: nextPlanned.title });
+  };
 
   /**
    * Hours against each stated goal over the last seven days, ordered by the priority the user
@@ -183,14 +201,33 @@ export const TodayBand = ({ refreshOn }: { refreshOn?: unknown }) => {
                 ? 'tracked so far'
                 : 'no timer has run today'}
         </p>
-        <button
-          type="button"
-          onClick={() => navigate('/timer')}
-          className="mt-4 inline-flex items-center gap-2 rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-        >
-          {running ? <Timer className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-          {running ? 'Open timer' : trackedToday > 0 ? 'Track more' : 'Start tracking'}
-        </button>
+        {!running && nextPlanned ? (
+          // With a plan, the obvious next move is its first open item, one tap away.
+          <div className="mt-4 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+            <button
+              type="button"
+              onClick={() => void startPlanned()}
+              disabled={timerBusy}
+              className="inline-flex min-w-0 max-w-full items-center gap-2 rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-60"
+              title={`Start a timer on “${nextPlanned.title}”`}
+            >
+              <Play className="h-4 w-4 shrink-0" />
+              <span className="truncate">Start “{nextPlanned.title}”</span>
+            </button>
+            <button type="button" onClick={() => navigate('/timer')} className="text-sm font-medium text-primary hover:underline">
+              Open timer
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => navigate('/timer')}
+            className="mt-4 inline-flex items-center gap-2 rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          >
+            {running ? <Timer className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+            {running ? 'Open timer' : trackedToday > 0 ? 'Track more' : 'Start tracking'}
+          </button>
+        )}
       </section>
 
       {/* Commitments */}

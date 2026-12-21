@@ -393,6 +393,9 @@ export const InvoicesPage = () => {
       })
       .sort((a, b) => (a.client === focusClient ? -1 : b.client === focusClient ? 1 : b.seconds - a.seconds));
   }, [billable, projects, settings, now, focusClient]);
+  // "No client" is a bucket for unassigned time, not someone you can bill.
+  const namedClients = groups.filter((group) => group.client !== NO_CLIENT).length;
+  const unassigned = groups.find((group) => group.client === NO_CLIENT)?.entries.length ?? 0;
 
   useEffect(() => {
     if (focusClient && state === 'ready') focusRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -464,7 +467,17 @@ export const InvoicesPage = () => {
               value={totalAmount ? money(totalAmount, settings.currency) : '—'}
               hint={totalAmount ? `${settings.rounding ? `rounded to ${settings.rounding} min` : 'exact time'}` : 'set a rate to see amounts'}
             />
-            <StatCard label="Clients" icon={Users} accent="#0ea5e9" value={groups.length} hint={`${billable.length} billable entries`} />
+            <StatCard
+              label="Clients"
+              icon={Users}
+              accent="#0ea5e9"
+              value={namedClients}
+              hint={
+                unassigned > 0
+                  ? `${unassigned} billable ${unassigned === 1 ? 'entry has' : 'entries have'} no client`
+                  : `${billable.length} billable ${billable.length === 1 ? 'entry' : 'entries'}`
+              }
+            />
             <StatCard
               label="Not marked billable"
               icon={Receipt}

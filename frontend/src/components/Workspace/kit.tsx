@@ -27,8 +27,10 @@ export const PageTitle = ({
   description?: ReactNode;
   actions?: ReactNode;
 }) => (
-  <header className="flex flex-col gap-3 sm:gap-4 lg:flex-row lg:items-end lg:justify-between">
-    <div className="flex min-w-0 items-start gap-3">
+  // The controls keep their natural width and sit on the right; when they and the title do not fit
+  // side by side, the controls move to their own line instead of folding into a narrow stack.
+  <header className="flex flex-col gap-3 sm:gap-4 lg:flex-row lg:flex-wrap lg:items-end lg:justify-between">
+    <div className="flex min-w-0 items-start gap-3 lg:min-w-[16rem] lg:flex-1">
       <span className="mt-0.5 hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary sm:inline-flex">
         <Icon className="h-5 w-5" />
       </span>
@@ -37,7 +39,7 @@ export const PageTitle = ({
         {description ? <p className="mt-0.5 text-sm text-muted-foreground">{description}</p> : null}
       </div>
     </div>
-    {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
+    {actions ? <div className="flex flex-wrap items-center gap-2 lg:ml-auto lg:shrink-0 lg:justify-end">{actions}</div> : null}
   </header>
 );
 
