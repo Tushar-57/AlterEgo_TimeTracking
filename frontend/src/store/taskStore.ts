@@ -27,6 +27,8 @@ export interface Task {
   estimatedDuration: number;
   timeSpent: number;
   deadline?: string;
+  /** The day (YYYY-MM-DD) this to-do was picked for in "Plan today". Not a deadline. */
+  plannedFor?: string;
   followUpDate?: string;
   noteToAI?: string;
   streakTarget?: number;
@@ -314,6 +316,42 @@ export const toggleTaskStep = (taskId: string, stepId: string) =>
 
 export const removeTaskStep = (taskId: string, stepId: string) =>
   editSteps(taskId, (steps) => steps.filter((step) => step.id !== stepId));
+
+/* Today's plan: a few to-dos picked each morning. Stored on the task so it syncs with the board. */
+
+const isOpenTodo = (task: Task) => normalizeTaskType(task.type) === 'todo' && task.status !== 'completed';
+
+/** To-dos picked for `today`, open or finished today, in the order they were picked. */
+export const plannedFor = (tasks: Task[], today = toDateKey(new Date())) =>
+  tasks.filter(
+    (task) =>
+      normalizeTaskType(task.type) === 'todo' &&
+      task.plannedFor === today &&
+      (task.status !== 'completed' || task.completedDates.includes(today)),
+  );
+
+/** Open to-dos that were planned for an earlier day and did not happen. */
+export const leftFromBefore = (tasks: Task[], today = toDateKey(new Date())) =>
+  tasks.filter((task) => isOpenTodo(task) && Boolean(task.plannedFor) && (task.plannedFor as string) < today);
+
+/** Puts exactly `ids` on today's plan. Unpicked leftovers from earlier days are let go, not carried forever. */
+export const savePlan = (ids: string[], today = toDateKey(new Date())) => {
+  const state = useTaskStore.getState();
+  const picked = new Set(ids);
+  for (const task of state.tasks) {
+    if (picked.has(task.id)) {
+      if (task.plannedFor !== today) state.updateTask(task.id, { plannedFor: today });
+    } else if (task.plannedFor && isOpenTodo(task) && task.plannedFor <= today) {
+      state.updateTask(task.id, { plannedFor: undefined });
+    }
+  }
+};
+
+export const togglePlannedToday = (id: string, today = toDateKey(new Date())) => {
+  const state = useTaskStore.getState();
+  const task = state.tasks.find((candidate) => candidate.id === id);
+  if (task) state.updateTask(id, { plannedFor: task.plannedFor === today ? undefined : today });
+};
 
 /** Today's finished to-dos and ticked habits. */
 export const countWinsToday = (tasks: Task[], today = toDateKey(new Date())) =>

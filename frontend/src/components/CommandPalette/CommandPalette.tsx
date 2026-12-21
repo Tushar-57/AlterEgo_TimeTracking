@@ -20,6 +20,7 @@ import {
   Square,
   Sun,
   Sunrise,
+  Sunset,
   Timer,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -90,6 +91,9 @@ const Item = ({ value, icon: Icon, children, hint, onSelect, forceMount, keyword
     {hint}
   </Command.Item>
 );
+
+/** Command names that win over "Add task" when what you typed is the start of one. */
+const COMMAND_NAMES = ['plan today', 'wrap up the day', 'focus on one thing', 'new task', 'sign off for the night', 'shortcuts'];
 
 const groupClass =
   'px-2 pb-1 [&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:pb-1.5 [&_[cmdk-group-heading]]:pt-3 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-[0.12em] [&_[cmdk-group-heading]]:text-muted-foreground/70';
@@ -227,17 +231,42 @@ export const CommandPalette = () => {
       else toast({ title: 'Couldn’t stop the timer', description: result.message, variant: 'destructive' });
     });
 
+  /**
+   * Typed text is usually a new task or timer, so Create comes first. But when it is the start of a
+   * command's name ("wrap", "plan", "sett"), the command is what was meant: Create moves below it.
+   */
+  const commandFirst =
+    text.length >= 3 &&
+    [...COMMAND_NAMES, ...DESTINATIONS.map((destination) => destination.label.toLowerCase())].some((name) =>
+      name.startsWith(text.toLowerCase()),
+    );
   const quickChips = (
     <span className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
       <QuickTaskChips parsed={parsed} showTags={false} />
       {parsed.tags.length > 0 && (
         <span className="hidden rounded-full bg-muted px-2 py-0.5 sm:inline">#{parsed.tags.join(' #')}</span>
       )}
-      <CornerDownLeft className="ml-1 hidden h-3.5 w-3.5 sm:block" />
+      {!commandFirst && <CornerDownLeft className="ml-1 hidden h-3.5 w-3.5 sm:block" />}
     </span>
   );
 
   const hasText = text.length > 0;
+
+  const createGroup = (
+      <Command.Group heading="Create" forceMount className={groupClass}>
+        <Item value={`add task ${text}`} forceMount icon={Plus} onSelect={() => addTask('todo')} hint={quickChips}>
+          Add task “{parsed.title || text}”
+        </Item>
+        <Item
+          value={`start timer ${text}`}
+          forceMount
+          icon={timer ? ArrowRightLeft : Play}
+          onSelect={() => start(text)}
+        >
+          {timer ? 'Switch timer to' : 'Start timer for'} “{text}”
+        </Item>
+      </Command.Group>
+  );
   const switchMode = (next: 'all' | 'task' | 'timer') => usePalette.setState({ mode: next });
 
   return (
@@ -323,21 +352,7 @@ export const CommandPalette = () => {
 
               {mode === 'all' && (
                 <>
-                  {hasText && (
-                    <Command.Group heading="Create" forceMount className={groupClass}>
-                      <Item value={`add task ${text}`} forceMount icon={Plus} onSelect={() => addTask('todo')} hint={quickChips}>
-                        Add task “{parsed.title || text}”
-                      </Item>
-                      <Item
-                        value={`start timer ${text}`}
-                        forceMount
-                        icon={timer ? ArrowRightLeft : Play}
-                        onSelect={() => start(text)}
-                      >
-                        {timer ? 'Switch timer to' : 'Start timer for'} “{text}”
-                      </Item>
-                    </Command.Group>
-                  )}
+                  {hasText && !commandFirst && createGroup}
 
                   {/* Typing a task's name finds it; Enter starts tracking it. */}
                   {hasText && openTasks.length > 0 && (
@@ -399,6 +414,17 @@ export const CommandPalette = () => {
                       hint={<Shortcut keys={['N']} />}
                     >
                       New task…
+                    </Item>
+                    <Item value="plan today" keywords={['plan day morning pick three priorities']} icon={Sun} onSelect={() => go('/tasks?plan=1')}>
+                      Plan today…
+                    </Item>
+                    <Item
+                      value="wrap up the day"
+                      keywords={['shutdown evening review close day carry over tomorrow']}
+                      icon={Sunset}
+                      onSelect={() => go('/tasks?wrap=1')}
+                    >
+                      Wrap up the day…
                     </Item>
                   </Command.Group>
 
@@ -536,6 +562,8 @@ export const CommandPalette = () => {
                       Keyboard shortcuts
                     </Item>
                   </Command.Group>
+
+                  {hasText && commandFirst && createGroup}
                 </>
               )}
             </Command.List>

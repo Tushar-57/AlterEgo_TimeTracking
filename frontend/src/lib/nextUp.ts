@@ -26,6 +26,7 @@ const describe = (task: Task, today: string): Pick<NextUp, 'reason' | 'tone'> =>
     return { reason: late === 1 ? 'Was due yesterday' : `Overdue by ${late} days`, tone: 'urgent' };
   }
   if (task.deadline === today) return { reason: 'Due today', tone: 'today' };
+  if (task.plannedFor === today) return { reason: 'On today’s plan', tone: 'today' };
   if (task.status === 'in-progress') return { reason: 'Already started', tone: 'normal' };
   if (task.priority === 'high') return { reason: 'High priority', tone: 'normal' };
   if (task.deadline && daysBetween(today, task.deadline) <= 3) return { reason: 'Due soon', tone: 'normal' };
@@ -37,6 +38,9 @@ const score = (task: Task, today: string) => {
   if (task.deadline && task.deadline < today) value += 1000 + Math.min(daysBetween(task.deadline, today), 30);
   else if (task.deadline === today) value += 800;
   else if (task.deadline) value += Math.max(0, 300 - daysBetween(today, task.deadline) * 20);
+  // What you picked for today comes first. Late work you looked at and left out stays behind it:
+  // the plan is the decision, and second-guessing it is what the plan is there to stop.
+  if (task.plannedFor === today) value += 2000;
   if (task.status === 'in-progress') value += 400;
   value += task.priority === 'high' ? 200 : task.priority === 'medium' ? 100 : 0;
   return value;

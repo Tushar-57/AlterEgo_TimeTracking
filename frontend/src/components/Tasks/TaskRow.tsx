@@ -12,10 +12,12 @@ import {
   Repeat,
   RotateCcw,
   Sparkles,
+  Sun,
+  SunDim,
   Trash2,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
-import { toDateKey, type Task, type TaskStatus } from '../../store/taskStore';
+import { toDateKey, togglePlannedToday, type Task, type TaskStatus } from '../../store/taskStore';
 import { openFocus } from '../Focus/focusStore';
 import { useActiveTimer } from '../../store/activeTimer';
 import { TaskSteps, TaskTimerButtons } from './TaskExtras';
@@ -145,6 +147,12 @@ export const TaskRow = ({ task, projectName, completedToday = false, onToggle, o
                 </span>
               )
             )}
+            {!isHabit && !done && task.plannedFor === toDateKey(new Date()) && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-warning/15 px-1.5 py-px font-medium text-warning" title="On today's plan">
+                <Sun className="h-3 w-3" />
+                Today’s plan
+              </span>
+            )}
             {task.status === 'in-progress' && !isHabit && (
               <button
                 type="button"
@@ -247,6 +255,15 @@ export const TaskRow = ({ task, projectName, completedToday = false, onToggle, o
                     <Item icon={Sparkles} onSelect={() => openFocus({ taskId: task.id })}>
                       Focus on it
                     </Item>
+                    {task.plannedFor === toDateKey(new Date()) ? (
+                      <Item icon={SunDim} onSelect={() => togglePlannedToday(task.id)}>
+                        Take off today’s plan
+                      </Item>
+                    ) : (
+                      <Item icon={Sun} onSelect={() => togglePlannedToday(task.id)}>
+                        Add to today’s plan
+                      </Item>
+                    )}
                     <Item icon={ListPlus} onSelect={openSteps}>
                       {steps.length > 0 ? 'Add a step' : 'Break into steps'}
                     </Item>

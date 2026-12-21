@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Play, Timer, Target, Flame, AlertTriangle, ArrowRight } from 'lucide-react';
+import { Play, Timer, Target, Flame, AlertTriangle, ArrowRight, Sun } from 'lucide-react';
 import { Skeleton } from '../ui';
 import { useAuth } from '../../context/AuthContext';
 import { authHeaders } from '../../lib/http';
 import { loadTaskBoard, useTaskBoardStatus } from '../../store/taskBoardSync';
 import { useActiveTimer } from '../../store/activeTimer';
-import { toDateKey, useTaskStore } from '../../store/taskStore';
+import { plannedFor, toDateKey, useTaskStore } from '../../store/taskStore';
 import { fetchTrackedEntries, type TrackedEntry } from '../Workspace/trackedTime';
 
 /**
@@ -116,6 +116,9 @@ export const TodayBand = ({ refreshOn }: { refreshOn?: unknown }) => {
 
   const overdue = openTasks.filter((task) => task.deadline && task.deadline < today);
   const dueToday = openTasks.filter((task) => task.deadline === today);
+  const plan = plannedFor(tasks, today);
+  const planDone = plan.filter((task) => task.status === 'completed').length;
+  const planLeft = plan.filter((task) => task.status !== 'completed');
 
   /**
    * Hours against each stated goal over the last seven days, ordered by the priority the user
@@ -198,6 +201,13 @@ export const TodayBand = ({ refreshOn }: { refreshOn?: unknown }) => {
 
         {boardLoad === 'error' && tasks.length === 0 ? (
           <p className="mt-2 text-sm text-muted-foreground">Your tasks could not be loaded. Refresh to try again.</p>
+        ) : plan.length > 0 ? (
+          <div className="mt-2 flex items-baseline gap-2">
+            <span className="text-3xl font-semibold text-foreground">
+              {planDone}/{plan.length}
+            </span>
+            <span className="text-sm text-muted-foreground">of today&rsquo;s plan done</span>
+          </div>
         ) : habits.length > 0 ? (
           <div className="mt-2 flex items-baseline gap-2">
             <span className="text-3xl font-semibold text-foreground">
@@ -212,10 +222,19 @@ export const TodayBand = ({ refreshOn }: { refreshOn?: unknown }) => {
           </div>
         )}
 
-        {habitsLeft.length > 0 && (
+        {plan.length > 0 ? (
           <p className="mt-1 truncate text-sm text-muted-foreground">
-            Left: {habitsLeft.map((habit) => habit.title).filter(Boolean).join(', ')}
+            {planLeft.length > 0
+              ? `Next: ${planLeft.map((task) => task.title).filter(Boolean).join(', ')}`
+              : 'All done. The rest of today is a bonus.'}
+            {habits.length > 0 && ` · habits ${habitsDoneCount}/${habits.length}`}
           </p>
+        ) : (
+          habitsLeft.length > 0 && (
+            <p className="mt-1 truncate text-sm text-muted-foreground">
+              Left: {habitsLeft.map((habit) => habit.title).filter(Boolean).join(', ')}
+            </p>
+          )
         )}
 
         <div className="mt-3 flex flex-wrap gap-2 text-sm">
@@ -235,13 +254,24 @@ export const TodayBand = ({ refreshOn }: { refreshOn?: unknown }) => {
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={() => navigate('/tasks')}
-          className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
-        >
-          Open tasks <ArrowRight className="h-3.5 w-3.5" />
-        </button>
+        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1">
+          {plan.length === 0 && boardLoad !== 'error' && (
+            <button
+              type="button"
+              onClick={() => navigate('/tasks?plan=1')}
+              className="inline-flex items-center gap-1 text-sm font-medium text-warning hover:underline"
+            >
+              <Sun className="h-3.5 w-3.5" /> Plan today
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => navigate('/tasks')}
+            className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
+          >
+            Open tasks <ArrowRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
       </section>
 
       {/* Goals against reality */}

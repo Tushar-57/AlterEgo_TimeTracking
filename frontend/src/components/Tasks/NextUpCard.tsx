@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
-import { ArrowRight, BatteryLow, BatteryMedium, Check, Clock, Sparkles, Target, Trophy, Zap } from 'lucide-react';
+import { ArrowRight, BatteryLow, BatteryMedium, Check, Clock, Sparkles, Target, Zap } from 'lucide-react';
 import { celebrate } from '../../lib/celebrate';
 import { QUICK_WIN_MINUTES, rankNextUp } from '../../lib/nextUp';
-import { countWinsToday, toDateKey, useTaskStore } from '../../store/taskStore';
+import { useTaskStore } from '../../store/taskStore';
+import { TodayPlanCard } from './PlanDay';
 import { useToast } from '../../hooks/use-toast';
 import { openFocus } from '../Focus/focusStore';
 
@@ -20,7 +21,7 @@ const formatMinutes = (minutes: number) =>
 /**
  * One task, not a list: what to do next and why, with the smallest possible
  * way to begin. "Not now" moves on without guilt. Low energy narrows it to
- * quick wins. Today's wins sit beside it so progress is visible.
+ * quick wins. Today's plan sits beside it so the day's shape stays visible.
  */
 export const NextUpCard = () => {
   const tasks = useTaskStore((state) => state.tasks);
@@ -31,11 +32,6 @@ export const NextUpCard = () => {
   const ranked = useMemo(() => rankNextUp(tasks, { lowEnergy }), [tasks, lowEnergy]);
   const queue = ranked.filter((entry) => !skipped.includes(entry.task.id));
   const current = queue[0] ?? null;
-  const today = toDateKey(new Date());
-  const wins = countWinsToday(tasks, today);
-  const leftToday = tasks.filter(
-    (task) => task.type === 'todo' && task.status !== 'completed' && task.deadline && task.deadline <= today,
-  ).length;
 
   const setEnergy = (low: boolean) => {
     setLowEnergy(low);
@@ -51,7 +47,7 @@ export const NextUpCard = () => {
   };
 
   return (
-    <section aria-label="Do this next" className="mb-6 grid gap-3 lg:grid-cols-[1fr_15rem]">
+    <section aria-label="Do this next" className="mb-6 grid gap-3 lg:grid-cols-[1fr_18rem]">
       <div className="relative overflow-hidden rounded-2xl border border-primary/25 bg-gradient-to-br from-primary/10 via-card to-card p-5 shadow-sm sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-primary">
@@ -168,24 +164,7 @@ export const NextUpCard = () => {
         )}
       </div>
 
-      <div className="flex items-center gap-3 rounded-2xl border border-border bg-card px-4 py-3 shadow-sm sm:gap-4 sm:p-5 lg:flex-col lg:items-start lg:justify-center">
-        <span
-          className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl sm:h-12 sm:w-12 sm:rounded-2xl ${
-            wins > 0 ? 'bg-success/15 text-success' : 'bg-muted text-muted-foreground'
-          }`}
-        >
-          <Trophy className="h-5 w-5 sm:h-6 sm:w-6" />
-        </span>
-        <div className="min-w-0">
-          <p className="flex items-baseline gap-2 lg:block">
-            <span className="text-2xl font-semibold tabular-nums text-foreground sm:text-3xl">{wins}</span>
-            <span className="text-sm text-muted-foreground lg:block">{wins === 1 ? 'win today' : 'wins today'}</span>
-          </p>
-          <p className="text-xs text-muted-foreground lg:mt-1">
-            {leftToday > 0 ? `${leftToday} still due today or late` : wins > 0 ? 'Nothing else due today' : 'Every finished thing counts'}
-          </p>
-        </div>
-      </div>
+      <TodayPlanCard />
     </section>
   );
 };
