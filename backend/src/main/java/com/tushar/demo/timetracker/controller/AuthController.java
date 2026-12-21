@@ -88,7 +88,13 @@ public class AuthController {
 	@Value("${app.auth.email-verification.require-before-login:true}")
 	private boolean requireVerifiedEmailForLogin;
 
-	@Value("${app.agentic.bridge.ttl-seconds:180}")
+	// Lifetime of the token handed to the browser for the coach. Longer than
+	// the per-request tokens the server-to-server sync mints
+	// (agentic.sync.bridge-token-ttl-seconds), because the coach keeps one for
+	// a whole session: it asks this page for a new one over postMessage before
+	// it lapses (see frontend/src/lib/coachEmbed.ts), and an hour keeps that
+	// to a handful of round trips while still bounding a leaked token.
+	@Value("${app.agentic.bridge.ttl-seconds:3600}")
 	private long agenticBridgeTtlSeconds;
 
 	public AuthController(AuthenticationManager authenticationManager, UserRepository userRepository,

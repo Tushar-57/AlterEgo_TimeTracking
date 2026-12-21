@@ -7,6 +7,7 @@ import {
   normalizePath,
   requestAgenticBridgeToken,
   resolveCoachSrc,
+  retainAgenticTokenResponder,
 } from '../../lib/coachEmbed';
 import { getStoredAuthToken } from '../../utils/auth';
 import type { CoachTargetView } from '../../lib/coachEmbed';
@@ -160,6 +161,9 @@ const CoachWorkspace = ({
   useEffect(() => {
     void ensureBridgeToken();
   }, [ensureBridgeToken]);
+
+  // The embedded preview asks this page for a fresh token when its own runs out.
+  useEffect(() => retainAgenticTokenResponder(), []);
 
   const coachSrc = useMemo(() => {
     const resolved = resolveCoachSrc();

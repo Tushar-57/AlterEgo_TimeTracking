@@ -108,12 +108,17 @@ const buildCoachLaunchUrl = (
     parsed.searchParams.set('view', targetView);
     parsed.searchParams.set('return_url', `${window.location.origin}${returnPath}`);
 
-    if (bridgeToken) {
-      parsed.searchParams.set('bridge_token', bridgeToken);
-    }
-
     if (embedMode) {
       parsed.searchParams.set('embed', '1');
+    }
+
+    // In the fragment, not the query string: a fragment is never sent to a
+    // server, so the token stays out of hosting access logs and proxies. The
+    // coach reads it on load and strips it from the address bar.
+    if (bridgeToken) {
+      const fragment = new URLSearchParams(parsed.hash.replace(/^#/, ''));
+      fragment.set('bridge_token', bridgeToken);
+      parsed.hash = fragment.toString();
     }
 
     return parsed.toString();
@@ -157,6 +162,89 @@ const requestAgenticBridgeToken = async (): Promise<BridgeTokenResponse | null> 
   }
 };
 
+/**
+ * Message types shared with the coach's agenticBridgeSession.ts. Change both
+ * together.
+ */
+const BRIDGE_TOKEN_REQUEST = 'agentic-bridge:token-request';
+const BRIDGE_TOKEN_RESPONSE = 'agentic-bridge:token';
+
+/**
+ * Whether a message came from the coach. Only the coach is handed a token,
+ * since a token is the person's identity there.
+ */
+const isCoachOrigin = (origin: string): boolean => {
+  try {
+    if (origin === new URL(resolveCoachSrc(), window.location.origin).origin) {
+      return true;
+    }
+    const parsed = new URL(origin);
+    return parsed.protocol === 'https:' && ALLOWED_EXTERNAL_COACH_HOSTS.includes(parsed.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+};
+
+const answerTokenRequest = async (event: MessageEvent): Promise<void> => {
+  const data = event.data as { type?: unknown; requestId?: unknown } | null;
+  if (!data || data.type !== BRIDGE_TOKEN_REQUEST || typeof data.requestId !== 'string') {
+    return;
+  }
+  if (!isCoachOrigin(event.origin) || !event.source) {
+    return;
+  }
+
+  const bridge = await requestAgenticBridgeToken();
+  (event.source as Window).postMessage(
+    {
+      type: BRIDGE_TOKEN_RESPONSE,
+      requestId: data.requestId,
+      // null tells the coach there is no session here either (signed out),
+      // so it can stop waiting rather than time out.
+      token: bridge?.token ?? null,
+      expiresInSeconds: bridge?.expiresInSeconds ?? null,
+    },
+    event.origin,
+  );
+};
+
+let responderUsers = 0;
+const onResponderMessage = (event: MessageEvent) => {
+  void answerTokenRequest(event);
+};
+
+/**
+ * Answer the coach when it asks for a fresh token.
+ *
+ * Its tokens are short-lived and a conversation is not. Reloading the coach
+ * with a new token in the URL works but throws away whatever the person was
+ * in the middle of, so instead the coach asks this page over postMessage when
+ * its token is about to lapse (or the API has refused it) and carries on.
+ *
+ * Reference-counted so the full-screen chat and the coach page can both hold
+ * it without answering every request twice. Returns the release function,
+ * which fits a useEffect cleanup.
+ */
+const retainAgenticTokenResponder = (): (() => void) => {
+  if (responderUsers === 0) {
+    window.addEventListener('message', onResponderMessage);
+  }
+  responderUsers += 1;
+
+  let released = false;
+  return () => {
+    if (released) {
+      return;
+    }
+    released = true;
+    responderUsers -= 1;
+    if (responderUsers === 0) {
+      window.removeEventListener('message', onResponderMessage);
+    }
+  };
+};
+
 export { BUILTIN_COACH_URL_CANDIDATES, ALLOWED_EXTERNAL_COACH_HOSTS };
 export { resolveCoachSrc, buildCoachLaunchUrl, requestAgenticBridgeToken, normalizePath };
+export { retainAgenticTokenResponder, BRIDGE_TOKEN_REQUEST, BRIDGE_TOKEN_RESPONSE };
 export type { CoachTargetView, BridgeTokenResponse };

@@ -20,7 +20,7 @@
  * across, and a way out.
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 
 import { useChat } from './ChatContext';
@@ -28,16 +28,13 @@ import {
   buildCoachLaunchUrl,
   requestAgenticBridgeToken,
   resolveCoachSrc,
+  retainAgenticTokenResponder,
 } from '../../lib/coachEmbed';
-
-/** Re-handed before the short-lived bridge token expires. */
-const REFRESH_MARGIN_SECONDS = 30;
 
 const FullScreenChat: React.FC = () => {
   const { isChatOpen, toggleChat } = useChat();
   const [src, setSrc] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
-  const refreshTimer = useRef<number | null>(null);
 
   const load = useCallback(async () => {
     setFailed(false);
@@ -50,34 +47,21 @@ const FullScreenChat: React.FC = () => {
     }
 
     setSrc(buildCoachLaunchUrl(resolveCoachSrc(), true, bridge.token, 'chat'));
-
-    // The token is short-lived, and a conversation is not. Renew it while the
-    // chat is open rather than letting a long conversation lose its footing
-    // halfway through.
-    if (refreshTimer.current) {
-      window.clearTimeout(refreshTimer.current);
-    }
-    const after = Math.max(30, bridge.expiresInSeconds - REFRESH_MARGIN_SECONDS);
-    refreshTimer.current = window.setTimeout(() => void load(), after * 1000);
   }, []);
 
   useEffect(() => {
     if (!isChatOpen) {
-      if (refreshTimer.current) {
-        window.clearTimeout(refreshTimer.current);
-        refreshTimer.current = null;
-      }
+      setSrc(null);
       return;
     }
 
     void load();
 
-    return () => {
-      if (refreshTimer.current) {
-        window.clearTimeout(refreshTimer.current);
-        refreshTimer.current = null;
-      }
-    };
+    // The token is short-lived and a conversation is not. This used to reload
+    // the chat with a new token every couple of minutes, which threw away
+    // whatever the person was typing. The chat now asks this page for a fresh
+    // token when it needs one, and keeps going.
+    return retainAgenticTokenResponder();
   }, [isChatOpen, load]);
 
   // Escape closes it, the way every full-screen thing should.
