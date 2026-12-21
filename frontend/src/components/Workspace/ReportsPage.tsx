@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   BarChart3,
   CalendarDays,
@@ -6,6 +7,7 @@ import {
   DollarSign,
   Download,
   Flame,
+  FolderOpen,
   Search,
   Sparkles,
   Target,
@@ -430,6 +432,27 @@ export const ReportsPage = () => {
   })();
 
   const rows = groupRows(entries, keysFor(groupBy, projects, tags), now);
+  const unfiledHint = (() => {
+    if (groupBy !== 'project' && groupBy !== 'client') return null;
+    const none = groupBy === 'project' ? 'p0' : NO_CLIENT;
+    const unfiled = rows.find((row) => row.key === none)?.seconds ?? 0;
+    const sum = rows.reduce((acc, row) => acc + row.seconds, 0);
+    if (!sum || unfiled / sum < 0.5) return null;
+    const share = Math.round((unfiled / sum) * 100);
+    return groupBy === 'project'
+      ? {
+          title: `${share}% of this time has no project`,
+          body: 'Give entries a project and this shows where your hours really go.',
+          action: projects.length ? 'Your projects' : 'Make a project',
+          to: '/projects',
+        }
+      : {
+          title: `${share}% of this time has no client`,
+          body: 'Link projects to clients to see who your hours are for, and bill them.',
+          action: 'Your clients',
+          to: '/clients',
+        };
+  })();
 
   const logEntries = entries.filter((entry) => {
     if (day && !sameDay(entry.start, day)) return false;
@@ -569,6 +592,18 @@ export const ReportsPage = () => {
                 selected={filter?.group === groupBy ? filter.key : null}
                 limit={8}
               />
+              {unfiledHint && (
+                <div className="mt-4 flex items-start gap-3 rounded-xl border border-dashed border-border bg-muted/30 p-3 text-sm">
+                  <FolderOpen className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+                  <div className="min-w-0 flex-1">
+                    <p className="font-medium text-foreground">{unfiledHint.title}</p>
+                    <p className="text-xs text-muted-foreground">{unfiledHint.body}</p>
+                  </div>
+                  <Link to={unfiledHint.to} className="shrink-0 text-xs font-medium text-primary hover:underline">
+                    {unfiledHint.action}
+                  </Link>
+                </div>
+              )}
             </Panel>
             <Panel className="xl:col-span-2" title="When you work" description="Each square is one hour of the week.">
               <RhythmMap entries={entries} now={now} />

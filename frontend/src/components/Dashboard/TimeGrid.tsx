@@ -302,7 +302,7 @@ export const TimeGrid = ({
           {days.map((day, dayIndex) => {
             const isToday = sameDay(day, now);
             const weekend = day.getDay() === 0 || day.getDay() === 6;
-            const segments = daySegments(entries, day, now);
+            const segments = daySegments(entries, day, now, Math.ceil((18 / hourHeight) * 60));
             return (
               <div
                 key={day.toDateString()}
@@ -409,7 +409,8 @@ const EntryBlock = ({
   onOpen: () => void;
   onContextMenu: (x: number, y: number) => void;
 }) => {
-  const { entry, startMin, endMin, lane, lanes } = segment;
+  const { entry, startMin, endMin, lane, lanes, indent } = segment;
+  const inset = Math.min(indent, 3) * 14;
   const height = Math.max(16, ((endMin - startMin) / 60) * hourHeight - 2);
   const color = solid(entry.projectColor);
   const seconds = Math.round(((entry.end ?? new Date()).getTime() - entry.start.getTime()) / 1000);
@@ -440,7 +441,7 @@ const EntryBlock = ({
         onContextMenu(event.clientX, event.clientY);
       }}
       className={cn(
-        'group pointer-events-auto absolute z-10 overflow-hidden rounded-md border border-l-[3px] text-left shadow-sm outline-none transition-[box-shadow,opacity] hover:z-20 hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring',
+        'group pointer-events-auto absolute z-[var(--z)] overflow-hidden rounded-md border border-l-[3px] text-left shadow-sm outline-none transition-[box-shadow,opacity] hover:z-40 hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring',
         entry.running ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing',
         highlight && 'animate-pulse ring-2 ring-primary',
         faded && 'opacity-25',
@@ -448,8 +449,9 @@ const EntryBlock = ({
       style={{
         top: (startMin / 60) * hourHeight + 1,
         height,
-        left: `calc(${(lane / lanes) * 100}% + 2px)`,
-        width: `calc(${100 / lanes}% - 4px)`,
+        left: `calc(${inset}px + (100% - ${inset}px) * ${lane / lanes} + 2px)`,
+        width: `calc((100% - ${inset}px) / ${lanes} - 4px)`,
+        ['--z' as string]: 10 + Math.min(indent, 9),
         backgroundColor: tint(color, entry.running ? 0.3 : 0.2),
         borderColor: tint(color, 0.45),
         borderLeftColor: color,

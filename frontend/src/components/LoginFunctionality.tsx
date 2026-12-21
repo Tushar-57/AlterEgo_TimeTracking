@@ -213,12 +213,12 @@ export default function LoginClassic() {
                     print "Be Human, 3rd:9:0." — a placeholder that shipped.
                     See CONTENT.md: say what the product is, in the product's
                     own idea, without pretending to be the user's alter ego. */}
-                <h1 className="text-4xl font-bold text-auth-ink leading-tight">
-                  There is a version of you<br />
+                <h1 className="text-4xl font-bold text-auth-ink leading-tight [text-wrap:balance]">
+                  There is a version of you
                   who does the things.
                 </h1>
-                <p className="text-lg text-auth-ink opacity-80">
-                  Alter Ego tracks your time, money and habits,<br />
+                <p className="max-w-md text-lg text-auth-ink opacity-80 [text-wrap:pretty]">
+                  Alter Ego tracks your time, money and habits,
                   then shows you the gap — and helps you close it.
                 </p>
                 <p className="text-2xl font-handwriting text-auth-ink mt-8">

@@ -137,6 +137,8 @@ export const formatDuration = (seconds: number) => {
   const minutes = Math.floor(Math.max(0, seconds) / 60);
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
+  // A few seconds of tracking is still something; "0m" reads as nothing at all.
+  if (minutes === 0 && seconds > 0) return '<1m';
   if (h === 0) return `${m}m`;
   return `${h}h ${String(m).padStart(2, '0')}m`;
 };

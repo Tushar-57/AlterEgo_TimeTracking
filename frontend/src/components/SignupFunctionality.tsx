@@ -155,8 +155,8 @@ export default function SignupClassic() {
           <div className="relative z-10 flex flex-col h-full">
             <div className="flex-grow flex flex-col justify-center">
               <img src={skeletonImg} alt="Skeleton at laptop" className="w-96 mx-auto mb-12" />
-              <h1 className="text-4xl font-bold text-auth-ink mb-4 leading-tight">
-                There is a version of you<br />
+              <h1 className="text-4xl font-bold text-auth-ink mb-4 leading-tight [text-wrap:balance]">
+                There is a version of you
                 who does the things.
               </h1>
               <p className="text-lg text-auth-ink mb-8">

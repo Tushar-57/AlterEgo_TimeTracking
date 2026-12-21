@@ -67,14 +67,22 @@ export type Segment = {
   /** Minutes from midnight, clipped to the day. */
   startMin: number;
   endMin: number;
+  /** Position among entries that start at about the same time and share the width. */
   lane: number;
   lanes: number;
+  /** How many entries this one sits on top of; each level is drawn a little further right. */
+  indent: number;
 };
 
 const endOf = (entry: Entry, now: Date) => entry.end ?? now;
 
-/** The part of each entry that falls on `day`, laid out in side-by-side lanes where they overlap. */
-export const daySegments = (entries: Entry[], day: Date, now: Date): Segment[] => {
+/**
+ * The part of each entry that falls on `day`, laid out the way a paper diary would: entries that
+ * start at about the same time split the width, and an entry that starts later inside a longer one
+ * is drawn on top of it, nudged right, so the longer one keeps its full width and its title.
+ * `minMinutes` is the shortest an entry is drawn and also what counts as "about the same time".
+ */
+export const daySegments = (entries: Entry[], day: Date, now: Date, minMinutes = 10): Segment[] => {
   const dayStart = startOfDay(day).getTime();
   const dayEnd = dayStart + 24 * 60 * MINUTE_MS;
   const pieces = entries
@@ -87,36 +95,37 @@ export const daySegments = (entries: Entry[], day: Date, now: Date): Segment[] =
     .filter((piece) => piece.end > piece.start || (piece.end === piece.start && piece.start >= dayStart && piece.start < dayEnd))
     .sort((a, b) => a.start - b.start || b.end - a.end);
 
+  type Group = { start: number; indent: number; members: Segment[] };
   const segments: Segment[] = [];
-  let cluster: Segment[] = [];
-  let clusterEnd = -1;
-  let laneEnds: number[] = [];
-
-  const closeCluster = () => {
-    const lanes = Math.max(1, laneEnds.length);
-    cluster.forEach((segment) => (segment.lanes = lanes));
-    cluster = [];
-    laneEnds = [];
-  };
+  const groupOf = new Map<Segment, Group>();
 
   for (const piece of pieces) {
     const startMin = (piece.start - dayStart) / MINUTE_MS;
     // A short entry still needs room to be seen and clicked.
-    const endMin = Math.max((piece.end - dayStart) / MINUTE_MS, startMin + 10);
-    if (cluster.length && startMin >= clusterEnd) closeCluster();
-    let lane = laneEnds.findIndex((end) => end <= startMin);
-    if (lane === -1) {
-      lane = laneEnds.length;
-      laneEnds.push(endMin);
-    } else {
-      laneEnds[lane] = endMin;
+    const endMin = Math.max((piece.end - dayStart) / MINUTE_MS, startMin + minMinutes);
+    const segment: Segment = { entry: piece.entry, startMin, endMin, lane: 0, lanes: 1, indent: 0 };
+
+    // The most recently started entry still running at this point is the one we would cover.
+    let top: Segment | null = null;
+    for (const other of segments) {
+      if (other.endMin > startMin && (!top || other.startMin >= top.startMin)) top = other;
     }
-    const segment: Segment = { entry: piece.entry, startMin, endMin, lane, lanes: 1 };
-    cluster.push(segment);
+    const topGroup = top ? groupOf.get(top) : undefined;
+
+    if (top && topGroup && startMin - topGroup.start < minMinutes) {
+      topGroup.members.push(segment);
+      topGroup.members.forEach((member, index) => {
+        member.lane = index;
+        member.lanes = topGroup.members.length;
+      });
+      segment.indent = topGroup.indent;
+      groupOf.set(segment, topGroup);
+    } else {
+      segment.indent = top ? top.indent + 1 : 0;
+      groupOf.set(segment, { start: startMin, indent: segment.indent, members: [segment] });
+    }
     segments.push(segment);
-    clusterEnd = Math.max(clusterEnd, endMin);
   }
-  closeCluster();
   return segments;
 };
 
