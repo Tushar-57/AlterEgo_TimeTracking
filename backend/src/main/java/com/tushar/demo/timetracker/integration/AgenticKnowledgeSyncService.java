@@ -90,6 +90,21 @@ public class AgenticKnowledgeSyncService {
     private final AtomicLong upstreamCooldownUntilEpochMillis = new AtomicLong(0L);
 
     /**
+     * Why the last sync on this thread did not go through.
+     *
+     * Every sync method answers only true or false, so the outbox used to
+     * record "syncTask returned false" and nothing else: no status, no body,
+     * no way to tell a broken event from a broken upstream. The outbox runs
+     * on one scheduler thread and reads this straight after each dispatch.
+     */
+    public record SyncFailure(String reason, boolean outage, boolean outOfCredits) {}
+
+    private static final ThreadLocal<SyncFailure> LAST_FAILURE = new ThreadLocal<>();
+
+    /** How long to hold everything back once Agentic says its AI provider has run out of credits. */
+    private final long quotaCooldownMillis;
+
+    /**
      * Fire-and-forget worker for "catalog" syncs (projects, tags, onboarding) that
      * sit directly on a user-facing request path. These used to run inline, so a
      * cold or unreachable Agentic_Lyf could block "Create project" / "Finish
@@ -198,6 +213,7 @@ public class AgenticKnowledgeSyncService {
             @Value("${agentic.sync.max-attempts:2}") int maxAttempts,
             @Value("${agentic.sync.retry-backoff-ms:750}") long retryBackoffMs,
             @Value("${agentic.sync.upstream-cooldown-seconds:120}") long upstreamCooldownSeconds,
+            @Value("${agentic.sync.quota-cooldown-seconds:600}") long quotaCooldownSeconds,
             @Value("${agentic.sync.connect-timeout-ms:5000}") long connectTimeoutMs,
             @Value("${agentic.sync.request-timeout-ms:30000}") long requestTimeoutMs) {
         this.timeEntryRepository = timeEntryRepository;
@@ -211,6 +227,7 @@ public class AgenticKnowledgeSyncService {
         this.maxAttempts = Math.max(1, maxAttempts);
         this.retryBackoffMs = Math.max(0L, retryBackoffMs);
         this.upstreamCooldownMillis = Math.max(0L, upstreamCooldownSeconds) * 1000L;
+        this.quotaCooldownMillis = Math.max(0L, quotaCooldownSeconds) * 1000L;
         this.requestTimeout = Duration.ofMillis(requestTimeoutMs);
         this.objectMapper = new ObjectMapper();
         // Use shared HttpClient for resource efficiency, or create custom one if specific timeout needed
@@ -221,6 +238,71 @@ public class AgenticKnowledgeSyncService {
 
     public boolean isConfiguredForSync() {
         return isConfigured();
+    }
+
+    /** The reason the last sync on this thread failed, cleared as it is read. Null when none was recorded. */
+    public SyncFailure takeLastFailure() {
+        SyncFailure failure = LAST_FAILURE.get();
+        LAST_FAILURE.remove();
+        return failure;
+    }
+
+    private void recordFailure(String reason, boolean outage, boolean outOfCredits) {
+        LAST_FAILURE.set(new SyncFailure(reason, outage, outOfCredits));
+    }
+
+    /**
+     * Read a failed response and remember why it failed.
+     *
+     * An upstream that is down, overloaded or out of AI credits fails every
+     * event the same way, through no fault of the event: that is an outage, and
+     * the whole queue should wait it out rather than burn each event's attempts
+     * in turn. Anything else is about this one request.
+     */
+    private void recordFailedResponse(String syncType, int status, String body) {
+        String detail = extractDetail(body);
+        String lower = body == null ? "" : body.toLowerCase(java.util.Locale.ROOT);
+        boolean outOfCredits = lower.contains("insufficient_quota")
+                || lower.contains("credit_balance_exhausted")
+                || lower.contains("no credits remaining")
+                || lower.contains("exceeded your current quota");
+        if (outOfCredits) {
+            activateCooldown(syncType, status, quotaCooldownMillis);
+            recordFailure(
+                    "Your alter ego's AI provider is out of credits, so it can't store new entries. "
+                            + "They are waiting and will go through once it's topped up.",
+                    true,
+                    true
+            );
+            return;
+        }
+        boolean outage = status == 408 || status == 429 || status == 502 || status == 503 || status == 504 || status == 521;
+        if (outage) {
+            activateUpstreamCooldown(syncType, status);
+        }
+        recordFailure("Alter ego answered " + status + (detail.isBlank() ? "" : ": " + detail), outage, false);
+    }
+
+    /** The useful part of an error body: FastAPI's "detail" when there is one, cut to a readable length. */
+    private String extractDetail(String body) {
+        if (body == null || body.isBlank()) {
+            return "";
+        }
+        String text = body.trim();
+        try {
+            Map<String, Object> parsed = objectMapper.readValue(text, new TypeReference<>() {});
+            Object detail = parsed.get("detail");
+            if (detail == null) {
+                detail = parsed.get("message");
+            }
+            if (detail != null) {
+                text = String.valueOf(detail);
+            }
+        } catch (Exception ignored) {
+            // Not JSON; use the body as it is.
+        }
+        text = text.replaceAll("\\s+", " ");
+        return text.length() > 160 ? text.substring(0, 157) + "..." : text;
     }
 
     /**
@@ -752,7 +834,8 @@ public class AgenticKnowledgeSyncService {
                 taskId = asString(task.get("taskId"));
             }
             if (taskId.isBlank()) {
-                // Without an ID we can't make a deterministic key — skip silently.
+                // Without an ID we can't make a deterministic key.
+                recordFailure("This task has no id, so it can't be stored", false, false);
                 return false;
             }
             String title = safeText(asString(task.get("title")), "Untitled task");
@@ -1159,13 +1242,17 @@ public class AgenticKnowledgeSyncService {
             HttpResponse<String> response = sendWithRetry(request, syncType);
             if (response.statusCode() >= 200 && response.statusCode() < 300) {
                 logger.info("Agentic {} sync successful for user {}", syncType, user != null ? user.getEmail() : "unknown");
+                LAST_FAILURE.remove();
                 return true;
             }
 
             logger.warn("Agentic {} sync failed with status {} and body {}", syncType, response.statusCode(), response.body());
+            recordFailedResponse(syncType, response.statusCode(), response.body());
             return false;
         } catch (Exception e) {
             logger.warn("Agentic {} sync request failed: {}", syncType, e.getMessage());
+            // Could not reach it at all, or it is already in cooldown: nothing to do with this request.
+            recordFailure("Could not reach your alter ego: " + safeText(e.getMessage(), "no answer"), true, false);
             return false;
         }
     }
@@ -1197,6 +1284,7 @@ public class AgenticKnowledgeSyncService {
             HttpResponse<String> response = sendWithRetry(request, syncType);
             if (response.statusCode() >= 200 && response.statusCode() < 300) {
                 logger.info("Agentic {} sync successful for user {}", syncType, user != null ? user.getEmail() : "unknown");
+                LAST_FAILURE.remove();
                 return true;
             }
             if (response.statusCode() == 404) {
@@ -1206,9 +1294,12 @@ public class AgenticKnowledgeSyncService {
             }
 
             logger.warn("Agentic {} sync failed with status {} and body {}", syncType, response.statusCode(), response.body());
+            recordFailedResponse(syncType, response.statusCode(), response.body());
             return false;
         } catch (Exception e) {
             logger.warn("Agentic {} sync request failed: {}", syncType, e.getMessage());
+            // Could not reach it at all, or it is already in cooldown: nothing to do with this request.
+            recordFailure("Could not reach your alter ego: " + safeText(e.getMessage(), "no answer"), true, false);
             return false;
         }
     }
@@ -1339,11 +1430,15 @@ public class AgenticKnowledgeSyncService {
     }
 
     private void activateUpstreamCooldown(String syncType, int statusCode) {
-        if (upstreamCooldownMillis <= 0) {
+        activateCooldown(syncType, statusCode, upstreamCooldownMillis);
+    }
+
+    private void activateCooldown(String syncType, int statusCode, long cooldownMillis) {
+        if (cooldownMillis <= 0) {
             return;
         }
 
-        long nextCooldownUntil = System.currentTimeMillis() + upstreamCooldownMillis;
+        long nextCooldownUntil = System.currentTimeMillis() + cooldownMillis;
         // Atomic update to prevent race conditions
         upstreamCooldownUntilEpochMillis.updateAndGet(current -> Math.max(current, nextCooldownUntil));
 

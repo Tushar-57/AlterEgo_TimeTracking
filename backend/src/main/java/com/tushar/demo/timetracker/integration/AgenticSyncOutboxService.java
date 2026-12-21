@@ -90,7 +90,9 @@ public class AgenticSyncOutboxService {
             long success,
             long cooldownRemainingSeconds,
             String nextAttemptAt,
-            List<FailureSample> recentFailures
+            List<FailureSample> recentFailures,
+            /** Why entries are waiting rather than going through, when they are waiting on the upstream. */
+            String waitingReason
     ) {}
 
     /**
@@ -103,24 +105,45 @@ public class AgenticSyncOutboxService {
      */
     public record FailureSample(String eventType, String reason, String lastAttemptAt, int attempts) {}
 
-    private record DispatchOutcome(boolean success, boolean retryable, boolean dead, String message) {
+    private record DispatchOutcome(boolean success, boolean retryable, boolean dead, boolean outage, String message) {
         static DispatchOutcome successful() {
-            return new DispatchOutcome(true, false, false, "success");
+            return new DispatchOutcome(true, false, false, false, "success");
         }
 
         static DispatchOutcome retryableFailure(String message) {
-            return new DispatchOutcome(false, true, false, message);
+            return new DispatchOutcome(false, true, false, false, message);
         }
 
         static DispatchOutcome permanentFailure(String message) {
-            return new DispatchOutcome(false, false, false, message);
+            return new DispatchOutcome(false, false, false, false, message);
         }
 
         /** Terminal discard — entry no longer exists or operation is a no-op. Marks event DEAD, not FAILED. */
         static DispatchOutcome deadDiscard(String message) {
-            return new DispatchOutcome(false, false, true, message);
+            return new DispatchOutcome(false, false, true, false, message);
+        }
+
+        /**
+         * The upstream itself is down, overloaded or out of AI credits. Nothing
+         * is wrong with the event, so it waits without using up its attempts.
+         */
+        static DispatchOutcome waitForUpstream(String message) {
+            return new DispatchOutcome(false, true, false, true, message);
         }
     }
+
+    /**
+     * An event that has only ever waited on an outage is given up on after this
+     * long, so a dead upstream cannot hold events in the queue for ever.
+     */
+    private static final long OUTAGE_GIVE_UP_DAYS = 14;
+
+    /** How often to look for failed events worth another go once the upstream answers again. */
+    private static final long REVIVE_INTERVAL_MILLIS = 20 * 60 * 1000L;
+
+    private static final int REVIVE_BATCH = 500;
+
+    private volatile long lastReviveCheckMillis = 0L;
 
     public AgenticSyncOutboxService(
             AgenticSyncOutboxRepository outboxRepository,
@@ -452,6 +475,7 @@ public class AgenticSyncOutboxService {
                 );
 
         if (dueEvents.isEmpty()) {
+            reviveFailedAfterOutage();
             return;
         }
 
@@ -469,27 +493,104 @@ public class AgenticSyncOutboxService {
 
         for (AgenticSyncOutboxEvent event : dueEvents) {
             processEvent(event);
+            // An outage fails every event the same way. Once one has hit it,
+            // sending the rest of the batch only spends their time and the
+            // upstream's; they go when the cooldown ends.
+            if (syncService.getUpstreamCooldownRemainingSeconds() > 0) {
+                break;
+            }
         }
     }
 
-    public QueueMetrics getQueueMetrics() {
-        Optional<AgenticSyncOutboxEvent> nextPending = outboxRepository.findFirstByStatusInOrderByNextAttemptAtAsc(
+    /**
+     * Give failed events another go once the upstream is answering again.
+     *
+     * Events used to fail for good when the upstream was down for longer than
+     * their retries lasted: Agentic running out of AI credits for an evening
+     * left 156 entries failed, and they stayed failed after it was topped up
+     * until someone pressed Try again. Events that failed because of an
+     * outage now wait instead, so this mainly picks up ones that failed before
+     * that, or failed on reasons that only an outage gives.
+     */
+    private void reviveFailedAfterOutage() {
+        long nowMillis = System.currentTimeMillis();
+        if (nowMillis - lastReviveCheckMillis < REVIVE_INTERVAL_MILLIS) {
+            return;
+        }
+        lastReviveCheckMillis = nowMillis;
+
+        try {
+            List<AgenticSyncOutboxEvent> revivable = outboxRepository
+                    .findByStatusOrderByUpdatedAtDesc(AgenticSyncOutboxStatus.FAILED, PageRequest.of(0, REVIVE_BATCH))
+                    .stream()
+                    .filter(event -> isOutageReason(event.getLastError()))
+                    .filter(event -> event.getCreatedAt() == null
+                            || event.getCreatedAt().isAfter(LocalDateTime.now().minusDays(OUTAGE_GIVE_UP_DAYS)))
+                    .toList();
+            if (revivable.isEmpty() || !syncService.ensureUpstreamAwake()) {
+                return;
+            }
+
+            LocalDateTime now = LocalDateTime.now();
+            for (AgenticSyncOutboxEvent event : revivable) {
+                event.setStatus(AgenticSyncOutboxStatus.RETRY);
+                event.setAttemptCount(0);
+                event.setNextAttemptAt(now);
+            }
+            outboxRepository.saveAll(revivable);
+            logger.info("Re-queued {} event(s) that failed while Agentic was unavailable", revivable.size());
+        } catch (Exception e) {
+            logger.warn("Could not re-queue failed outbox events: {}", e.getMessage());
+        }
+    }
+
+    /**
+     * Reasons that say the upstream was unavailable rather than that the event
+     * was wrong. "returned false" is what every failure recorded before reasons
+     * were kept; nothing records it now.
+     */
+    private boolean isOutageReason(String lastError) {
+        if (lastError == null || lastError.isBlank()) {
+            return true;
+        }
+        String lower = lastError.toLowerCase(java.util.Locale.ROOT);
+        return lower.contains(" returned false")
+                || lower.contains("cooldown active")
+                || lower.contains("could not reach your alter ego")
+                || lower.contains("out of credits");
+    }
+
+    /**
+     * The queue as one person sees it. These counts used to be for every user
+     * at once, so anyone signed in saw (and could retry or discard) everyone
+     * else's stuck entries.
+     */
+    public QueueMetrics getQueueMetrics(Long userId) {
+        Optional<AgenticSyncOutboxEvent> nextPending = outboxRepository.findFirstByUserIdAndStatusInOrderByNextAttemptAtAsc(
+                userId,
                 List.of(AgenticSyncOutboxStatus.PENDING, AgenticSyncOutboxStatus.RETRY, AgenticSyncOutboxStatus.PROCESSING)
         );
+        String waitingReason = outboxRepository
+                .findByUserIdAndStatusOrderByUpdatedAtDesc(userId, AgenticSyncOutboxStatus.RETRY, PageRequest.of(0, 1))
+                .stream()
+                .map(event -> event.getLastError() == null ? null : summariseError(event.getLastError()))
+                .findFirst()
+                .orElse(null);
 
         return new QueueMetrics(
                 outboxEnabled,
                 syncService.isConfiguredForSync(),
-                outboxRepository.countByStatus(AgenticSyncOutboxStatus.PENDING),
-                outboxRepository.countByStatus(AgenticSyncOutboxStatus.RETRY),
-                outboxRepository.countByStatus(AgenticSyncOutboxStatus.PROCESSING),
+                outboxRepository.countByUserIdAndStatus(userId, AgenticSyncOutboxStatus.PENDING),
+                outboxRepository.countByUserIdAndStatus(userId, AgenticSyncOutboxStatus.RETRY),
+                outboxRepository.countByUserIdAndStatus(userId, AgenticSyncOutboxStatus.PROCESSING),
                 // DEAD events are terminal no-ops and must NOT inflate the failed count shown in the UI.
-                outboxRepository.countByStatus(AgenticSyncOutboxStatus.FAILED),
-                outboxRepository.countByStatus(AgenticSyncOutboxStatus.DEAD),
-                outboxRepository.countByStatus(AgenticSyncOutboxStatus.SUCCESS),
+                outboxRepository.countByUserIdAndStatus(userId, AgenticSyncOutboxStatus.FAILED),
+                outboxRepository.countByUserIdAndStatus(userId, AgenticSyncOutboxStatus.DEAD),
+                outboxRepository.countByUserIdAndStatus(userId, AgenticSyncOutboxStatus.SUCCESS),
                 syncService.getUpstreamCooldownRemainingSeconds(),
                 nextPending.map(event -> event.getNextAttemptAt().toString()).orElse(null),
-                recentFailureSamples()
+                recentFailureSamples(userId),
+                waitingReason
         );
     }
 
@@ -501,11 +602,11 @@ public class AgenticSyncOutboxService {
      * @param olderThanHours events created before (now - olderThanHours) are eligible; minimum 1
      * @return number of events transitioned to DEAD
      */
-    public int discardStaleEvents(int olderThanHours) {
+    public int discardStaleEvents(Long userId, int olderThanHours) {
         int hours = Math.max(1, olderThanHours);
         LocalDateTime cutoff = LocalDateTime.now().minusHours(hours);
-        List<AgenticSyncOutboxEvent> stale = outboxRepository.findByStatusAndCreatedAtBefore(
-                AgenticSyncOutboxStatus.FAILED, cutoff);
+        List<AgenticSyncOutboxEvent> stale = outboxRepository.findByUserIdAndStatusAndCreatedAtBefore(
+                userId, AgenticSyncOutboxStatus.FAILED, cutoff);
         if (stale.isEmpty()) {
             return 0;
         }
@@ -528,10 +629,10 @@ public class AgenticSyncOutboxService {
      * turning the screen into a log viewer, and the reasons on a stuck queue
      * are nearly always the same one repeated.
      */
-    private List<FailureSample> recentFailureSamples() {
+    private List<FailureSample> recentFailureSamples(Long userId) {
         try {
             return outboxRepository
-                    .findByStatusOrderByUpdatedAtDesc(AgenticSyncOutboxStatus.FAILED, PageRequest.of(0, 3))
+                    .findByUserIdAndStatusOrderByUpdatedAtDesc(userId, AgenticSyncOutboxStatus.FAILED, PageRequest.of(0, 3))
                     .stream()
                     .map(event -> new FailureSample(
                             event.getEventType(),
@@ -555,13 +656,14 @@ public class AgenticSyncOutboxService {
         return firstLine.length() > 180 ? firstLine.substring(0, 177) + "..." : firstLine;
     }
 
-    public int retryFailedEvents(int limit) {
-        int boundedLimit = Math.max(1, limit);
+    public int retryFailedEvents(Long userId, int limit) {
+        int boundedLimit = Math.max(1, Math.min(limit, 1000));
         // Retry used to re-queue straight into a sleeping upstream, time out
         // again and put everything back into FAILED — which is why pressing it
         // never moved the number.
         syncService.ensureUpstreamAwake();
-        List<AgenticSyncOutboxEvent> failedEvents = outboxRepository.findByStatusOrderByUpdatedAtDesc(
+        List<AgenticSyncOutboxEvent> failedEvents = outboxRepository.findByUserIdAndStatusOrderByUpdatedAtDesc(
+                userId,
                 AgenticSyncOutboxStatus.FAILED,
                 PageRequest.of(0, boundedLimit)
         );
@@ -653,6 +755,11 @@ public class AgenticSyncOutboxService {
             return;
         }
 
+        if (outcome.outage()) {
+            waitOutOutage(event, outcome.message());
+            return;
+        }
+
         int maxAttempts = Math.max(1, event.getMaxAttempts());
         if (!outcome.retryable() || nextAttempt >= maxAttempts) {
             // TIME_ENTRY_DELETION events that exhaust retries are treated as terminal no-ops:
@@ -686,6 +793,8 @@ public class AgenticSyncOutboxService {
     }
 
     private DispatchOutcome dispatch(String eventType, Map<String, Object> payload, Users user) {
+        // A reason left over from an earlier call must not be read as this one's.
+        syncService.takeLastFailure();
         try {
             return switch (eventType) {
                 case EVENT_TIME_ENTRY_SYNC -> dispatchTimeEntrySync(payload, user);
@@ -700,7 +809,7 @@ public class AgenticSyncOutboxService {
                 default -> DispatchOutcome.deadDiscard("Unsupported outbox event type: " + eventType);
             };
         } catch (Exception e) {
-            return DispatchOutcome.retryableFailure("Dispatch exception: " + e.getMessage());
+            return DispatchOutcome.retryableFailure("Something went wrong sending this: " + e.getMessage());
         }
     }
 
@@ -728,7 +837,7 @@ public class AgenticSyncOutboxService {
         );
         return synced
                 ? DispatchOutcome.successful()
-                : DispatchOutcome.retryableFailure("syncTimeEntry returned false");
+                : failedSync("syncTimeEntry");
     }
 
     private DispatchOutcome dispatchTaskBoardSync(Map<String, Object> payload, Users user) {
@@ -738,7 +847,7 @@ public class AgenticSyncOutboxService {
         boolean synced = syncService.syncTaskBoard(user, tasksJson, capturedAt, sourceAction);
         return synced
                 ? DispatchOutcome.successful()
-                : DispatchOutcome.retryableFailure("syncTaskBoard returned false");
+                : failedSync("syncTaskBoard");
     }
 
     private DispatchOutcome dispatchTaskEntrySync(Map<String, Object> payload, Users user) {
@@ -751,7 +860,7 @@ public class AgenticSyncOutboxService {
         boolean synced = syncService.syncTask(user, task, capturedAt, sourceAction);
         return synced
                 ? DispatchOutcome.successful()
-                : DispatchOutcome.retryableFailure("syncTask returned false");
+                : failedSync("syncTask");
     }
 
     private DispatchOutcome dispatchGoalProgressSync(Map<String, Object> payload, Users user) {
@@ -764,7 +873,7 @@ public class AgenticSyncOutboxService {
         boolean synced = syncService.syncGoalProgress(goalSnapshot, user, sourceAction);
         return synced
                 ? DispatchOutcome.successful()
-                : DispatchOutcome.retryableFailure("syncGoalProgress returned false");
+                : failedSync("syncGoalProgress");
     }
 
     private DispatchOutcome dispatchTimeEntryDeletion(Map<String, Object> payload, Users user) {
@@ -783,7 +892,7 @@ public class AgenticSyncOutboxService {
         // that wasn't a 404. Treat as retryable on first attempts; after exhausting retries
         // the normal max-attempts path will mark it FAILED. The no-op 404 case is handled
         // inside AgenticKnowledgeSyncService and returns true (so we never reach here for it).
-        return DispatchOutcome.retryableFailure("syncTimeEntryDeletion returned false");
+        return failedSync("syncTimeEntryDeletion");
     }
 
     private DispatchOutcome dispatchTimeEntryContinuation(Map<String, Object> payload, Users user) {
@@ -809,7 +918,7 @@ public class AgenticSyncOutboxService {
         boolean synced = syncService.syncTimeEntryContinuation(sourceOpt.get(), continuedOpt.get(), user, sourceAction);
         return synced
             ? DispatchOutcome.successful()
-            : DispatchOutcome.retryableFailure("syncTimeEntryContinuation returned false");
+            : failedSync("syncTimeEntryContinuation");
     }
 
     private DispatchOutcome dispatchHabitSnapshot(Map<String, Object> payload, Users user) {
@@ -822,7 +931,46 @@ public class AgenticSyncOutboxService {
         boolean synced = syncService.syncHabitSnapshot(snapshot, user, sourceAction);
         return synced
             ? DispatchOutcome.successful()
-            : DispatchOutcome.retryableFailure("syncHabitSnapshot returned false");
+            : failedSync("syncHabitSnapshot");
+    }
+
+    /**
+     * Hold an event back until the upstream is up again, without counting the
+     * attempt against it. Eight attempts spread over three quarters of an hour
+     * are plenty for a bad event, and nowhere near long enough for an outage.
+     */
+    private void waitOutOutage(AgenticSyncOutboxEvent event, String reason) {
+        LocalDateTime createdAt = event.getCreatedAt();
+        if (createdAt != null && createdAt.isBefore(LocalDateTime.now().minusDays(OUTAGE_GIVE_UP_DAYS))) {
+            markFailed(event, "Gave up after " + OUTAGE_GIVE_UP_DAYS + " days of waiting. " + reason);
+            return;
+        }
+
+        event.setAttemptCount(Math.max(0, event.getAttemptCount() - 1));
+        long waitSeconds = Math.max(baseRetrySeconds, syncService.getUpstreamCooldownRemainingSeconds());
+        event.setStatus(AgenticSyncOutboxStatus.RETRY);
+        event.setLastError(reason);
+        event.setNextAttemptAt(LocalDateTime.now().plusSeconds(waitSeconds));
+        outboxRepository.save(event);
+
+        logger.warn(
+                "Agentic outbox event waiting on upstream eventId={} correlationId={} nextIn={}s reason={}",
+                event.getId(),
+                event.getCorrelationId(),
+                waitSeconds,
+                reason
+        );
+    }
+
+    /** What a sync that answered false actually ran into, as the sync service recorded it. */
+    private DispatchOutcome failedSync(String what) {
+        AgenticKnowledgeSyncService.SyncFailure failure = syncService.takeLastFailure();
+        if (failure == null || failure.reason() == null || failure.reason().isBlank()) {
+            return DispatchOutcome.retryableFailure("Your alter ego did not accept this (" + what + ")");
+        }
+        return failure.outage()
+                ? DispatchOutcome.waitForUpstream(failure.reason())
+                : DispatchOutcome.retryableFailure(failure.reason());
     }
 
     private void markFailed(AgenticSyncOutboxEvent event, String reason) {

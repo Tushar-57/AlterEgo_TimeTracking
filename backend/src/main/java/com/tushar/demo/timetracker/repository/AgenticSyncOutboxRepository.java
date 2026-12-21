@@ -28,6 +28,14 @@ public interface AgenticSyncOutboxRepository extends JpaRepository<AgenticSyncOu
     @Query("SELECT e FROM AgenticSyncOutboxEvent e WHERE e.eventType = 'TIME_ENTRY_SYNC' AND e.userId = :userId AND e.status IN ('PENDING','RETRY') AND e.payloadJson LIKE %:entryIdFragment%")
     List<AgenticSyncOutboxEvent> findActiveSyncEventsForEntry(@Param("userId") Long userId, @Param("entryIdFragment") String entryIdFragment);
 
+    long countByUserIdAndStatus(Long userId, AgenticSyncOutboxStatus status);
+
+    Optional<AgenticSyncOutboxEvent> findFirstByUserIdAndStatusInOrderByNextAttemptAtAsc(Long userId, List<AgenticSyncOutboxStatus> statuses);
+
+    List<AgenticSyncOutboxEvent> findByUserIdAndStatusOrderByUpdatedAtDesc(Long userId, AgenticSyncOutboxStatus status, Pageable pageable);
+
+    List<AgenticSyncOutboxEvent> findByUserIdAndStatusAndCreatedAtBefore(Long userId, AgenticSyncOutboxStatus status, LocalDateTime cutoff);
+
     /** Find all FAILED events older than a cutoff for bulk discard. */
     List<AgenticSyncOutboxEvent> findByStatusAndCreatedAtBefore(AgenticSyncOutboxStatus status, LocalDateTime cutoff);
 }

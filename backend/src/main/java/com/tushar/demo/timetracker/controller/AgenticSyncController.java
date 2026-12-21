@@ -149,7 +149,8 @@ public class AgenticSyncController {
                     .body(ApiResponse.error("Unauthorized", Map.of("code", "UNAUTHORIZED")));
         }
 
-        AgenticSyncOutboxService.QueueMetrics metrics = agenticSyncOutboxService.getQueueMetrics();
+        Users user = userDetailsService.getCurrentUser(authentication);
+        AgenticSyncOutboxService.QueueMetrics metrics = agenticSyncOutboxService.getQueueMetrics(user.getId());
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("enabled", metrics.enabled());
         payload.put("configured", metrics.configured());
@@ -169,6 +170,7 @@ public class AgenticSyncController {
         payload.put("hasFailures", metrics.failed() > 0);
         // What actually went wrong, so the screen can say more than a count.
         payload.put("recentFailures", metrics.recentFailures());
+        payload.put("waitingReason", metrics.waitingReason());
         payload.put("degraded", isDegraded);
 
         return ResponseEntity.ok(ApiResponse.success(payload, "Agentic sync status retrieved"));
@@ -183,7 +185,8 @@ public class AgenticSyncController {
                     .body(ApiResponse.error("Unauthorized", Map.of("code", "UNAUTHORIZED")));
         }
 
-        int retried = agenticSyncOutboxService.retryFailedEvents(limit);
+        Users user = userDetailsService.getCurrentUser(authentication);
+        int retried = agenticSyncOutboxService.retryFailedEvents(user.getId(), limit);
         return ResponseEntity.ok(ApiResponse.success(
                 Map.of("retried", retried),
                 "Queued failed events for retry"
@@ -204,7 +207,8 @@ public class AgenticSyncController {
             olderThanHours = Math.max(1, n.intValue());
         }
 
-        int discarded = agenticSyncOutboxService.discardStaleEvents(olderThanHours);
+        Users user = userDetailsService.getCurrentUser(authentication);
+        int discarded = agenticSyncOutboxService.discardStaleEvents(user.getId(), olderThanHours);
         logger.info("Manual discard-stale triggered by {} — discarded={} olderThanHours={}", authName(authentication), discarded, olderThanHours);
         return ResponseEntity.ok(ApiResponse.success(
                 Map.of("discarded", discarded, "olderThanHours", olderThanHours),

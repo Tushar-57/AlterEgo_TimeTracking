@@ -18,6 +18,8 @@ type AgenticSyncStatus = {
  nextAttemptAt?: string | null;
  degraded: boolean;
  hasFailures?: boolean;
+ /** Why entries are waiting, when they are held back by the alter ego being unavailable. */
+ waitingReason?: string | null;
  /** A few of the most recent failures, with the reason each gave. */
  recentFailures?: Array<{
  eventType: string;
@@ -96,7 +98,7 @@ export const SyncStatusBanner = () => {
  const before = agenticSyncStatus?.failed || 0;
  setAgenticRetryInProgress(true);
  try {
- await fetchWithToken<ApiEnvelope<{ retried: number }>>('/api/agentic/sync/retry-failed?limit=100', {
+ await fetchWithToken<ApiEnvelope<{ retried: number }>>('/api/agentic/sync/retry-failed?limit=1000', {
  method: 'POST',
  });
  await fetchWithToken<ApiEnvelope<{ triggered: boolean }>>('/api/agentic/sync/process-now', {
@@ -115,13 +117,25 @@ export const SyncStatusBanner = () => {
  setAgenticSyncStatus(status.data);
  const busy = (status.data.pending || 0) + (status.data.retry || 0) + (status.data.processing || 0);
  if (busy === 0) break;
+ // Requeued, but held back by an outage: no point watching it for a minute.
+ if ((status.data.failed || 0) === 0 && (status.data.cooldownRemainingSeconds || 0) > 0) break;
  }
  }
 
  const remaining = latest?.failed || 0;
  const recovered = Math.max(0, before - remaining);
+ const stillWaiting = (latest?.pending || 0) + (latest?.retry || 0) + (latest?.processing || 0);
 
- if (remaining === 0) {
+ if (remaining === 0 && stillWaiting > 0) {
+ // Nothing failed, but the alter ego is not taking them yet: say so
+ // rather than "All caught up" over a queue that has not moved.
+ toast({
+ title: 'Queued',
+ description: latest?.waitingReason
+ || `${stillWaiting} ${stillWaiting === 1 ? 'entry is' : 'entries are'} waiting and will go through on their own.`,
+ className: 'bg-muted text-foreground border-border',
+ });
+ } else if (remaining === 0) {
  toast({
  title: 'All caught up',
  description: before > 0
@@ -208,6 +222,7 @@ export const SyncStatusBanner = () => {
  // trying on their own. A backlog still moving is not something to act on.
  const agenticStuckCount = agenticSyncStatus?.failed || 0;
  const agenticFailureReason = agenticSyncStatus?.recentFailures?.[0]?.reason || null;
+ const agenticWaitingReason = agenticSyncStatus?.waitingReason || null;
 
  if (!(agenticIsDegraded || agenticHasFailedOnly)) return null;
 
@@ -240,9 +255,15 @@ export const SyncStatusBanner = () => {
  {!agenticRetryInProgress && agenticFailureReason && (
  <p className="text-xs opacity-90">Last reason: {agenticFailureReason}</p>
  )}
+ {!agenticRetryInProgress && agenticPendingCount > 0 && agenticStuckCount > 0 && agenticWaitingReason && (
+ <p className="text-xs opacity-90">
+ {agenticPendingCount} more waiting. {agenticWaitingReason}
+ </p>
+ )}
  {!agenticRetryInProgress && agenticPendingCount > 0 && agenticStuckCount === 0 && (
  <p className="text-xs opacity-90">
  {agenticPendingCount} waiting to go through.
+ {agenticWaitingReason ? ` ${agenticWaitingReason}` : ''}
  </p>
  )}
  </div>
