@@ -573,7 +573,10 @@ public class AgenticSyncOutboxService {
         String waitingReason = outboxRepository
                 .findByUserIdAndStatusOrderByUpdatedAtDesc(userId, AgenticSyncOutboxStatus.RETRY, PageRequest.of(0, 1))
                 .stream()
-                .map(event -> event.getLastError() == null ? null : summariseError(event.getLastError()))
+                // Stream.findFirst throws on a null element, and a retried event has its error cleared.
+                .map(AgenticSyncOutboxEvent::getLastError)
+                .filter(error -> error != null && !error.isBlank())
+                .map(this::summariseError)
                 .findFirst()
                 .orElse(null);
 
