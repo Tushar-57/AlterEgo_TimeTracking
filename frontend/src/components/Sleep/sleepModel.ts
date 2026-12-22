@@ -6,7 +6,7 @@ import { addDays, createEntry, fetchEntries, isMarker, startOfDay, updateEntry, 
  * Sleep is read from the two day markers the Timer page already logs:
  * "Sign-off" (going to bed) and "Wake-up". A night is a sign-off and the
  * first wake-up after it. Naps and early sleeps come from ordinary time
- * entries named or tagged as sleep ("Nap", "Slept early", #sleep) and are
+ * entries named or tagged as sleep ("Nap", "Slept - Nap", #sleep) and are
  * added to the night they lead into. Nothing new is stored on the server;
  * the few preferences that are only about this device live in localStorage.
  */
@@ -141,17 +141,26 @@ export type Night = {
   slept: number | null;
 };
 
-/** Words that make a time entry sleep: "Nap", "Power nap", "Slept early", "Sleep". */
-const SLEEP_TITLE =
-  /^(?:(?:a|an|quick|short|long|power|cat|afternoon|evening|morning|early|late|lunch|mid-?day|day|extra|catch-?up)\s+)*(?:nap|naps|napping|napped|sleep|sleeping|slept|siesta|snooze|snoozed)(?:\s+(?:early|in|again|time|break|nap|more))*$/;
+/** The words a sleep entry's name is made of. One of SLEEP_WORDS has to be there. */
+const SLEEP_WORDS = new Set(['nap', 'naps', 'napping', 'napped', 'sleep', 'sleeping', 'slept', 'siesta', 'snooze', 'snoozed']);
+const SLEEP_FILLER = new Set([
+  'a', 'an', 'and', 'quick', 'short', 'long', 'power', 'cat', 'afternoon', 'evening', 'morning', 'night', 'early', 'late',
+  'lunch', 'midday', 'mid', 'day', 'extra', 'catch', 'up', 'catchup', 'in', 'again', 'time', 'break', 'more', 'some',
+]);
 const SLEEP_LABEL = /^(?:sleep|sleeping|nap|naps|napping|rest)$/;
 
+/** Lower case, letters only; separators like " - ", "/" and ":", hyphens and any times or numbers drop out. */
 const words = (text: string | null | undefined) =>
   (text ?? '')
     .toLowerCase()
-    .replace(/[^a-z\s-]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+    .split(/[^a-z]+/)
+    .filter(Boolean);
+
+/** "Slept - Nap", "Power nap", "Slept early", "Sleep 9-11": only sleep words, and at least one of them. */
+const isSleepName = (text: string | null | undefined) => {
+  const list = words(text);
+  return list.some((word) => SLEEP_WORDS.has(word)) && list.every((word) => SLEEP_WORDS.has(word) || SLEEP_FILLER.has(word));
+};
 
 /**
  * A time entry that is sleep rather than work. Named for it ("Nap",
@@ -160,9 +169,9 @@ const words = (text: string | null | undefined) =>
  */
 export const isSleepEntry = (entry: Entry, tagNames: Map<number, string> = new Map()) => {
   if (isMarker(entry)) return false;
-  if (SLEEP_TITLE.test(words(entry.description))) return true;
-  if (entry.projectName && SLEEP_LABEL.test(words(entry.projectName))) return true;
-  return entry.tagIds.some((id) => SLEEP_LABEL.test(words(tagNames.get(id))));
+  if (isSleepName(entry.description)) return true;
+  if (entry.projectName && SLEEP_LABEL.test(words(entry.projectName).join(' '))) return true;
+  return entry.tagIds.some((id) => SLEEP_LABEL.test(words(tagNames.get(id)).join(' ')));
 };
 
 /** Minutes of `entry` (a running one counts up to now), less any part inside [from, to]. */

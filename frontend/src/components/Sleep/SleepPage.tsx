@@ -406,7 +406,7 @@ const NapLogger = () => {
           {valid ? `Log ${hm(minutes)} nap` : start && start.getTime() > Date.now() ? 'That hasn’t happened yet' : 'Pick a start and end'}
         </button>
         <p className="text-xs text-muted-foreground">
-          Time entries named <b className="font-medium text-foreground">Nap</b>, <b className="font-medium text-foreground">Power nap</b> or{' '}
+          Time entries named <b className="font-medium text-foreground">Nap</b>, <b className="font-medium text-foreground">Slept - Nap</b> or{' '}
           <b className="font-medium text-foreground">Slept early</b>, or tagged <b className="font-medium text-foreground">#sleep</b>, count here too.
         </p>
       </form>
