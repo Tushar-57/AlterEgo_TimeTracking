@@ -55,12 +55,13 @@ export const SleepPage = () => {
     <PageShell>
       <PageTitle icon={Moon} title="Sleep" description="Bedtime worked out from when you get up, and how the week’s nights went." />
 
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
-        <SleepCard sleep={sleep} />
-        <div className="space-y-4">
-          <SleepSettings sleep={sleep} />
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        {/* The nap form sits under the card and the settings panel stretches, so both columns end on one line. */}
+        <div className="min-w-0 space-y-4">
+          <SleepCard sleep={sleep} />
           <NapLogger />
         </div>
+        <SleepSettings sleep={sleep} />
       </div>
 
       <section className="overflow-hidden rounded-2xl border border-[#262a55] bg-[#0f1230] text-[#f6ecd6]">
@@ -143,7 +144,7 @@ const SleepSettings = ({ sleep }: { sleep: SleepState }) => {
   const { prefs, wake, target } = sleep;
   const field = 'h-9 rounded-lg border border-border bg-background px-2.5 text-sm tabular-nums text-foreground outline-none focus:ring-2 focus:ring-ring';
   return (
-    <Panel title="Your night" icon={SlidersHorizontal} description="What the plan is worked out from.">
+    <Panel title="Your night" icon={SlidersHorizontal} description="What the plan is worked out from." className="lg:h-full">
       <div className="space-y-4 px-4 pb-4 sm:px-5">
         <label className="block">
           <span className="flex items-center justify-between text-sm font-medium text-foreground">
@@ -359,53 +360,55 @@ const NapLogger = () => {
   const yesterday = toDateInput(addDays(now, -1));
 
   return (
-    <Panel title="Log a nap" icon={BedDouble} description="Or the hours you slept early before getting up again.">
+    <Panel title="Log a nap" icon={BedDouble} description="Or the few hours you slept early before getting up again.">
       <form
         onSubmit={(event) => {
           event.preventDefault();
           void save();
         }}
-        className="space-y-3 px-4 pb-4 sm:px-5"
+        className="px-4 pb-4 sm:px-5"
       >
-        <div className="flex gap-1" role="radiogroup" aria-label="Day">
-          {[
-            { value: today, label: 'Today' },
-            { value: yesterday, label: 'Yesterday' },
-          ].map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              role="radio"
-              aria-checked={day === option.value}
-              onClick={() => setDay(option.value)}
-              className={cn(
-                'h-8 rounded-lg px-2.5 text-xs font-medium transition-colors',
-                day === option.value ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground hover:text-foreground',
-              )}
-            >
-              {option.label}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-end gap-2 sm:gap-3">
+          <div className="flex h-9 items-center gap-1" role="radiogroup" aria-label="Day">
+            {[
+              { value: today, label: 'Today' },
+              { value: yesterday, label: 'Yesterday' },
+            ].map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                role="radio"
+                aria-checked={day === option.value}
+                onClick={() => setDay(option.value)}
+                className={cn(
+                  'h-8 rounded-lg px-2.5 text-xs font-medium transition-colors',
+                  day === option.value ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground hover:text-foreground',
+                )}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+          <div className="grid min-w-[13rem] flex-1 grid-cols-2 gap-2 sm:max-w-[16rem]">
+            <label className="grid gap-1 text-xs text-muted-foreground">
+              From
+              <input type="time" value={from} onChange={(event) => setFrom(event.target.value)} className={input} required />
+            </label>
+            <label className="grid gap-1 text-xs text-muted-foreground">
+              To
+              <input type="time" value={to} onChange={(event) => setTo(event.target.value)} className={input} required />
+            </label>
+          </div>
+          <button
+            type="submit"
+            disabled={!valid || saving}
+            className="inline-flex h-9 w-full items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50 sm:ml-auto sm:w-auto"
+          >
+            {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+            {valid ? `Log ${hm(minutes)} nap` : start && start.getTime() > Date.now() ? 'That hasn’t happened yet' : 'Pick a start and end'}
+          </button>
         </div>
-        <div className="grid grid-cols-2 gap-2">
-          <label className="grid gap-1 text-xs text-muted-foreground">
-            From
-            <input type="time" value={from} onChange={(event) => setFrom(event.target.value)} className={input} required />
-          </label>
-          <label className="grid gap-1 text-xs text-muted-foreground">
-            To
-            <input type="time" value={to} onChange={(event) => setTo(event.target.value)} className={input} required />
-          </label>
-        </div>
-        <button
-          type="submit"
-          disabled={!valid || saving}
-          className="inline-flex h-9 w-full items-center justify-center gap-2 rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
-        >
-          {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-          {valid ? `Log ${hm(minutes)} nap` : start && start.getTime() > Date.now() ? 'That hasn’t happened yet' : 'Pick a start and end'}
-        </button>
-        <p className="text-xs text-muted-foreground">
+        <p className="mt-3 text-xs text-muted-foreground">
           Time entries named <b className="font-medium text-foreground">Nap</b>, <b className="font-medium text-foreground">Slept - Nap</b> or{' '}
           <b className="font-medium text-foreground">Slept early</b>, or tagged <b className="font-medium text-foreground">#sleep</b>, count here too.
         </p>
