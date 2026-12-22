@@ -112,6 +112,9 @@ public class TimeEntry {
     public String getDescription() { return description; }
     public void setDescription(String description) { this.description = description; }
     public LocalDateTime getStartTime() { return startTime; }
+    // For rebuilding a deleted entry from its outbox snapshot; JPA assigns ids
+    // to entries it persists.
+    public void setId(Long id) { this.id = id; }
     public void setStartTime(LocalDateTime startTime) { this.startTime = startTime; }
     public LocalDateTime getEndTime() { return endTime; }
     public void setEndTime(LocalDateTime endTime) { this.endTime = endTime; }

@@ -886,6 +886,9 @@ public class AgenticSyncOutboxService {
         }
 
         TimeEntry entry = deserializeTimeEntrySnapshot(snapshot);
+        if (entry.getId() == null) {
+            return DispatchOutcome.permanentFailure("Deletion snapshot has no entry id");
+        }
         String sourceAction = asText(payload.get("sourceAction"), "outbox_delete_time_entry");
         boolean synced = syncService.syncTimeEntryDeletion(entry, user, sourceAction);
         if (synced) {
@@ -1101,8 +1104,15 @@ public class AgenticSyncOutboxService {
         return snapshot;
     }
 
-    private TimeEntry deserializeTimeEntrySnapshot(Map<String, Object> snapshot) {
+    TimeEntry deserializeTimeEntrySnapshot(Map<String, Object> snapshot) {
         TimeEntry entry = new TimeEntry();
+        // The id is what tells Agentic which entry to remove. It used to be
+        // left out here, and syncTimeEntryDeletion gives up on an entry with
+        // no id before sending anything, so every deletion "failed" without
+        // ever reaching Agentic.
+        entry.setId(toLong(snapshot.get("id")));
+        entry.setStartTime(toLocalDateTime(snapshot.get("startTime")));
+        entry.setEndTime(toLocalDateTime(snapshot.get("endTime")));
         entry.setDescription(asText(snapshot.get("description"), "Untitled task"));
         entry.setDuration(toLong(snapshot.get("duration")) != null ? toLong(snapshot.get("duration")) : 0L);
         entry.setBillable(Boolean.TRUE.equals(snapshot.get("billable")) || "true".equalsIgnoreCase(asText(snapshot.get("billable"), "false")));
@@ -1148,6 +1158,18 @@ public class AgenticSyncOutboxService {
 
         String text = String.valueOf(value).trim();
         return text.isEmpty() ? fallback : text;
+    }
+
+    private LocalDateTime toLocalDateTime(Object value) {
+        String text = asText(value, null);
+        if (text == null || text.isBlank()) {
+            return null;
+        }
+        try {
+            return LocalDateTime.parse(text);
+        } catch (java.time.format.DateTimeParseException e) {
+            return null;
+        }
     }
 
     private Long toLong(Object value) {
