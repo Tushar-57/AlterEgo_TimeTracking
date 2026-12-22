@@ -3,6 +3,7 @@ import {
   ChevronDown,
   ListChecks,
   ListTodo,
+  Moon,
   Plus,
   Repeat,
   Search,
@@ -17,7 +18,8 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { countCurrentRun, normalizeTaskType, toDateKey, useTaskStore } from '../store/taskStore';
+import { countCurrentRun, dayKeyFromToday, normalizeTaskType, toDateKey, todayKey as dayKeyNow, useTaskStore } from '../store/taskStore';
+import { dayOf, getDayStartHour, hourLabel, inLateNight } from '../lib/day';
 import { flushTaskBoard, loadTaskBoard, useTaskBoardStatus } from '../store/taskBoardSync';
 import { useAuth } from '../context/AuthContext';
 import type { Task, TaskPriority, TaskStatus, TaskType } from '../store/taskStore';
@@ -190,7 +192,7 @@ const resolveContributionLevel = (count: number, maxCount: number): 0 | 1 | 2 | 
 };
 
 const buildHabitContributionWeeks = (completionMap: Map<string, number>) => {
-  const today = new Date();
+  const today = dayOf();
   today.setHours(0, 0, 0, 0);
 
   const windowStart = shiftDays(today, -(CONTRIBUTION_WINDOW_DAYS - 1));
@@ -262,7 +264,7 @@ const buildHabitContributionWeeks = (completionMap: Map<string, number>) => {
 };
 
 const buildDailyHabitSeries = (completionMap: Map<string, number>) => {
-  const today = new Date();
+  const today = dayOf();
   today.setHours(0, 0, 0, 0);
   const start = shiftDays(today, -(HABIT_LINE_WINDOW_DAYS - 1));
 
@@ -347,9 +349,9 @@ const buildHabitTrendSnapshot = (habitTasks: Task[]): HabitTrendSnapshot => {
 
 const buildHabitSyncPayload = (habitTasks: Task[], trendSnapshot: HabitTrendSnapshot): HabitSyncPayload => {
   const completionMap = buildHabitCompletionMap(habitTasks);
-  const todayKey = toDateKey(new Date());
-  const weekStartKey = toDateKey(shiftDays(new Date(), -6));
-  const monthStartKey = toDateKey(shiftDays(new Date(), -29));
+  const todayKey = dayKeyNow();
+  const weekStartKey = dayKeyFromToday(-6);
+  const monthStartKey = dayKeyFromToday(-29);
 
   const sortedDailyKeys = Array.from(completionMap.keys()).sort(sortDateKeysAsc);
   const dailyCompletionCounts = Object.fromEntries(
@@ -430,10 +432,10 @@ const formatDuration = (minutes: number) => {
 };
 
 
-const isCompletedToday = (task: Task) => task.completedDates.includes(toDateKey(new Date()));
+const isCompletedToday = (task: Task) => task.completedDates.includes(dayKeyNow());
 
 const isOverdue = (task: Task) =>
-  task.status !== 'completed' && Boolean(task.deadline) && task.deadline!.slice(0, 10) < toDateKey(new Date());
+  task.status !== 'completed' && Boolean(task.deadline) && task.deadline!.slice(0, 10) < dayKeyNow();
 
 /**
  * Open tasks by deadline, finished ones last. The list used to sort by last
@@ -652,7 +654,7 @@ const TaskManager = () => {
     if (activeMode !== 'todo') {
       return [{ key: 'all', label: '', tone: '', tasks: filteredTasks }];
     }
-    const today = toDateKey(new Date());
+    const today = dayKeyNow();
     const weekAhead = new Date();
     weekAhead.setDate(weekAhead.getDate() + 7);
     const weekKey = toDateKey(weekAhead);
@@ -684,8 +686,8 @@ const TaskManager = () => {
   const modeStats = useMemo(() => {
     const total = modeTasks.length;
     const completed = modeTasks.filter((task) => task.status === 'completed').length;
-    const todayKey = toDateKey(new Date());
-    const soonKey = toDateKey(shiftDays(new Date(), 3));
+    const todayKey = dayKeyNow();
+    const soonKey = dayKeyFromToday(3);
     const open = modeTasks.filter((task) => task.status !== 'completed' && task.deadline);
     const dueSoon = open.filter((task) => task.deadline! >= todayKey && task.deadline! <= soonKey).length;
     const overdue = open.filter(isOverdue).length;
@@ -715,7 +717,7 @@ const TaskManager = () => {
     let ticks = 0;
 
     if (habits.length > 0) {
-      const windowStartKey = toDateKey(shiftDays(new Date(), -(windowDays - 1)));
+      const windowStartKey = dayKeyFromToday(-(windowDays - 1));
 
       for (const habit of habits) {
         // Ticks can predate creation (imported habits), so start from whichever came first.
@@ -927,6 +929,12 @@ const TaskManager = () => {
             </>
           }
         />
+        {inLateNight() && (
+          <p className="-mt-3 mb-5 inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">
+            <Moon className="h-3.5 w-3.5" />
+            Still {dayOf().toLocaleDateString(undefined, { weekday: 'long' })} until {hourLabel(getDayStartHour())}: what you tick counts for it.
+          </p>
+        )}
 
         {(saveFailed || boardLoad === 'error') && (
           <div

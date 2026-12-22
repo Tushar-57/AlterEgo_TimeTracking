@@ -17,7 +17,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
-import { toDateKey, togglePlannedToday, type Task, type TaskStatus } from '../../store/taskStore';
+import { dayKeyFromToday, todayKey, togglePlannedToday, useTaskStore, type Task, type TaskStatus } from '../../store/taskStore';
 import { openFocus } from '../Focus/focusStore';
 import { useActiveTimer } from '../../store/activeTimer';
 import { TaskSteps, TaskTimerButtons } from './TaskExtras';
@@ -44,19 +44,15 @@ const shortDuration = (minutes: number) => {
 
 /** "Today", "Tomorrow", "Fri", or "25 Dec": whatever reads fastest. */
 const dueLabel = (key: string) => {
-  const today = toDateKey(new Date());
-  if (key === today) return 'Today';
-  const tomorrow = new Date();
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  if (key === toDateKey(tomorrow)) return 'Tomorrow';
-  const yesterday = new Date();
-  yesterday.setDate(yesterday.getDate() - 1);
-  if (key === toDateKey(yesterday)) return 'Yesterday';
+  if (key === todayKey()) return 'Today';
+  if (key === dayKeyFromToday(1)) return 'Tomorrow';
+  if (key === dayKeyFromToday(-1)) return 'Yesterday';
   const [y, m, d] = key.split('-').map(Number);
   const date = new Date(y, m - 1, d);
-  const days = Math.round((date.getTime() - new Date(new Date().toDateString()).getTime()) / 86_400_000);
+  const [ty, tm, td] = todayKey().split('-').map(Number);
+  const days = Math.round((date.getTime() - new Date(ty, tm - 1, td).getTime()) / 86_400_000);
   if (days > 0 && days < 7) return date.toLocaleDateString(undefined, { weekday: 'short' });
-  return date.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: y === new Date().getFullYear() ? undefined : 'numeric' });
+  return date.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: y === ty ? undefined : 'numeric' });
 };
 
 type Props = {
@@ -82,7 +78,7 @@ export const TaskRow = ({ task, projectName, completedToday = false, onToggle, o
   const [addingStep, setAddingStep] = useState(false);
   const [stepsKey, setStepsKey] = useState(0);
   const due = task.deadline ? task.deadline.slice(0, 10) : '';
-  const today = toDateKey(new Date());
+  const today = todayKey();
   const overdue = !isHabit && !done && Boolean(due) && due < today;
   const dueToday = !isHabit && !done && due === today;
   const isSample = isHabit && task.tags.some((tag) => tag.toLowerCase() === 'sample');
@@ -134,11 +130,14 @@ export const TaskRow = ({ task, projectName, completedToday = false, onToggle, o
 
           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
             {isHabit ? (
-              <span className="inline-flex items-center gap-1 font-medium text-primary">
-                <Repeat className="h-3 w-3" />
-                {task.currentStreak > 0 ? `${task.currentStreak}-day streak` : 'No streak yet'}
-                <span className="font-normal text-muted-foreground">· aim {task.streakTarget || 1}</span>
-              </span>
+              <>
+                <span className="inline-flex items-center gap-1 font-medium text-primary">
+                  <Repeat className="h-3 w-3" />
+                  {task.currentStreak > 0 ? `${task.currentStreak}-day streak` : 'No streak yet'}
+                  <span className="font-normal text-muted-foreground">· aim {task.streakTarget || 1}</span>
+                </span>
+                <HabitWeek task={task} />
+              </>
             ) : (
               due && (
                 <span className={cn('inline-flex items-center gap-1', overdue ? 'font-medium text-destructive' : dueToday ? 'font-medium text-warning' : '')}>
@@ -147,7 +146,7 @@ export const TaskRow = ({ task, projectName, completedToday = false, onToggle, o
                 </span>
               )
             )}
-            {!isHabit && !done && task.plannedFor === toDateKey(new Date()) && (
+            {!isHabit && !done && task.plannedFor === todayKey() && (
               <span className="inline-flex items-center gap-1 rounded-full bg-warning/15 px-1.5 py-px font-medium text-warning" title="On today's plan">
                 <Sun className="h-3 w-3" />
                 Today’s plan
@@ -255,7 +254,7 @@ export const TaskRow = ({ task, projectName, completedToday = false, onToggle, o
                     <Item icon={Sparkles} onSelect={() => openFocus({ taskId: task.id })}>
                       Focus on it
                     </Item>
-                    {task.plannedFor === toDateKey(new Date()) ? (
+                    {task.plannedFor === todayKey() ? (
                       <Item icon={SunDim} onSelect={() => togglePlannedToday(task.id)}>
                         Take off today’s plan
                       </Item>
@@ -313,3 +312,45 @@ const Item = ({
     {children}
   </Menu.Item>
 );
+
+const dayFromKey = (key: string) => {
+  const [y, m, d] = key.split('-').map(Number);
+  return new Date(y, m - 1, d);
+};
+
+/**
+ * The last seven days of a habit as small rings, today on the right. Tapping
+ * one ticks or unticks that day, for the evening you forgot or the night that
+ * ran past midnight.
+ */
+const HabitWeek = ({ task }: { task: Task }) => {
+  const done = new Set(task.completedDates);
+  const days = Array.from({ length: 7 }, (_, index) => dayKeyFromToday(index - 6));
+  return (
+    <span className="inline-flex items-center gap-0.5" role="group" aria-label={`${task.title}, last 7 days`}>
+      {days.map((key, index) => {
+        const isToday = index === 6;
+        const ticked = done.has(key);
+        const date = dayFromKey(key);
+        const name = isToday ? 'today' : index === 5 ? 'yesterday' : date.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' });
+        return (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={ticked}
+            aria-label={ticked ? `Done ${name}. Tap to undo.` : `Mark done for ${name}`}
+            title={ticked ? `Done ${name}` : `Mark done for ${name}`}
+            onClick={() => useTaskStore.getState().toggleTaskCompletion(task.id, key)}
+            className={cn(
+              'grid h-5 w-5 place-items-center rounded-full text-[9px] font-semibold uppercase leading-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              ticked ? 'bg-success text-success-foreground' : 'bg-muted text-muted-foreground hover:bg-success/20 hover:text-foreground',
+              isToday && !ticked && 'ring-1 ring-inset ring-primary/60',
+            )}
+          >
+            {date.toLocaleDateString(undefined, { weekday: 'narrow' })}
+          </button>
+        );
+      })}
+    </span>
+  );
+};

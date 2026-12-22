@@ -42,7 +42,7 @@ import { openFocus } from '../Focus/focusStore';
 import { at as clockTime, logMarkerNow, saveSnooze, snoozeFor } from '../Sleep/sleepModel';
 import { celebrate } from '../../lib/celebrate';
 import { loadTaskBoard } from '../../store/taskBoardSync';
-import { buildTask, toDateKey, useTaskStore, type TaskType } from '../../store/taskStore';
+import { buildTask, todayKey, useTaskStore, type TaskType } from '../../store/taskStore';
 import { DESTINATIONS } from './navigation';
 import { closePalette, openShortcuts, usePalette } from './paletteStore';
 
@@ -136,7 +136,7 @@ export const CommandPalette = () => {
   const showSignOff = Boolean(text) || hour >= 19 || hour < 5;
   const showWake = Boolean(text) || (hour >= 5 && hour < 12);
   const parsed = useMemo(() => parseQuickTask(text), [text]);
-  const today = toDateKey(new Date());
+  const today = todayKey();
 
   const habitsLeft = tasks.filter((task) => task.type === 'habit' && !task.completedDates.includes(today));
   const dueTasks = tasks

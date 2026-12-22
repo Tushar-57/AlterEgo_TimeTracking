@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Moon, Pencil, SlidersHorizontal } from 'lucide-react';
+import { BedDouble, ChevronLeft, ChevronRight, Loader2, Moon, Pencil, SlidersHorizontal } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { useToast } from '../../hooks/use-toast';
 import { PageShell, PageTitle, Panel } from '../Workspace/kit';
-import { addDays, toTimeInput } from '../TimeTracker/timerData';
+import { addDays, fromInputs, toDateInput, toTimeInput } from '../TimeTracker/timerData';
 import { SleepCard } from './SleepCard';
 import { WeekOfNights } from './WeekOfNights';
 import { useSleep, type SleepState } from './useSleep';
-import { at, eveningOf, hm, logMarker, saveSleepPrefs, type Night } from './sleepModel';
+import { MINUTE, at, eveningOf, hm, logMarker, logNap, saveSleepPrefs, type Night } from './sleepModel';
 
 const WAKE_SOURCE: Record<string, string> = {
   set: 'You set this.',
@@ -57,7 +57,10 @@ export const SleepPage = () => {
 
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <SleepCard sleep={sleep} />
-        <SleepSettings sleep={sleep} />
+        <div className="space-y-4">
+          <SleepSettings sleep={sleep} />
+          <NapLogger />
+        </div>
       </div>
 
       <section className="overflow-hidden rounded-2xl border border-[#262a55] bg-[#0f1230] text-[#f6ecd6]">
@@ -206,9 +209,9 @@ const SleepSettings = ({ sleep }: { sleep: SleepState }) => {
 const NightsList = ({ sleep }: { sleep: SleepState }) => {
   const nights = [...sleep.nights].reverse().slice(0, 14);
   if (!nights.length) return null;
-  const max = Math.max(sleep.target, ...nights.map((night) => night.slept ?? 0));
+  const max = Math.max(sleep.target, ...nights.map((night) => Math.max(night.slept ?? 0, (night.main ?? 0) + night.napMinutes)));
   return (
-    <Panel title="Nights" description="Tap a night to fix its times.">
+    <Panel title="Nights" description="Tap a night to fix its times. Naps count toward the night they lead into.">
       <ul className="divide-y divide-border px-2 pb-2 sm:px-3">
         {nights.map((night) => (
           <NightRow key={night.evening.getTime()} night={night} sleep={sleep} max={max} />
@@ -279,10 +282,22 @@ const NightRow = ({ night, sleep, max }: { night: Night; sleep: SleepState; max:
           <span className="w-24 shrink-0 text-sm font-medium text-foreground">{nightLabel(night.evening)}</span>
           <span className="w-28 shrink-0 text-xs tabular-nums text-muted-foreground sm:w-36">
             {night.signOff ? at(night.signOff.start) : '—'} → {night.wake ? at(night.wake.start) : '—'}
+            {night.naps.length > 0 && (
+              <span className="block text-[11px] font-medium text-[#a8802f] dark:text-[#e9c98a]" title={night.naps.map(napSpan).join(', ')}>
+                + {hm(night.napMinutes)} {night.naps.length > 1 ? `in ${night.naps.length} naps` : 'nap'}
+              </span>
+            )}
           </span>
-          <span className="hidden h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-muted sm:block">
-            {night.slept != null && (
-              <span className={cn('block h-full rounded-full', met ? 'bg-[#e9c98a]' : 'bg-[#6b6aa8]')} style={{ width: `${(night.slept / max) * 100}%` }} />
+          <span className="hidden h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-muted sm:flex">
+            {night.main != null && (
+              <span className={cn('block h-full', met ? 'bg-[#e9c98a]' : 'bg-[#6b6aa8]')} style={{ width: `${(night.main / max) * 100}%` }} />
+            )}
+            {night.napMinutes > 0 && (
+              <span
+                className={cn('block h-full', met ? 'bg-[#e9c98a]/60' : 'bg-[#6b6aa8]/50')}
+                style={{ width: `${(night.napMinutes / max) * 100}%` }}
+                title={`${hm(night.napMinutes)} of naps`}
+              />
             )}
           </span>
           <span className={cn('ml-auto w-16 shrink-0 text-right text-sm font-semibold tabular-nums sm:ml-0', met ? 'text-[#c9a25a] dark:text-[#e9c98a]' : 'text-foreground')}>
@@ -300,4 +315,101 @@ const nightLabel = (evening: Date) => {
   if (days === 0) return 'Tonight';
   if (days === 1) return 'Last night';
   return evening.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+};
+
+const napSpan = (nap: Night['naps'][number]) => `${at(nap.start)}–${nap.end ? at(nap.end) : 'now'}`;
+
+/**
+ * A nap, or a few early hours before getting up again, logged as a time
+ * entry. Entries named "Nap" or "Slept early", or tagged #sleep, count the
+ * same way when they come from the timer or the calendar.
+ */
+const NapLogger = () => {
+  const now = new Date();
+  const hourAgo = new Date(now.getTime() - 60 * MINUTE);
+  // Just past midnight, the last hour started yesterday.
+  const [day, setDay] = useState(toDateInput(hourAgo));
+  const [from, setFrom] = useState(toTimeInput(hourAgo));
+  const [to, setTo] = useState(toTimeInput(now));
+  const [saving, setSaving] = useState(false);
+  const { toast } = useToast();
+
+  const start = fromInputs(day, from);
+  let end = fromInputs(day, to);
+  // 22:30 → 01:00 runs past midnight.
+  if (start && end && end <= start) end = addDays(end, 1);
+  const minutes = start && end ? Math.round((end.getTime() - start.getTime()) / MINUTE) : 0;
+  const valid = minutes >= 5 && minutes <= 14 * 60 && Boolean(start && start.getTime() <= Date.now());
+
+  const save = async () => {
+    if (!start || !end || !valid) return;
+    setSaving(true);
+    try {
+      await logNap(start, end);
+      toast({ title: `${hm(minutes)} nap logged`, description: 'Counted toward the night it leads into.' });
+    } catch (error) {
+      toast({ title: 'Couldn’t save that', description: error instanceof Error ? error.message : undefined, variant: 'destructive' });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const input = 'h-9 min-w-0 rounded-lg border border-border bg-background px-2 text-sm tabular-nums text-foreground outline-none focus:ring-2 focus:ring-ring';
+  const today = toDateInput(now);
+  const yesterday = toDateInput(addDays(now, -1));
+
+  return (
+    <Panel title="Log a nap" icon={BedDouble} description="Or the hours you slept early before getting up again.">
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          void save();
+        }}
+        className="space-y-3 px-4 pb-4 sm:px-5"
+      >
+        <div className="flex gap-1" role="radiogroup" aria-label="Day">
+          {[
+            { value: today, label: 'Today' },
+            { value: yesterday, label: 'Yesterday' },
+          ].map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              role="radio"
+              aria-checked={day === option.value}
+              onClick={() => setDay(option.value)}
+              className={cn(
+                'h-8 rounded-lg px-2.5 text-xs font-medium transition-colors',
+                day === option.value ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground hover:text-foreground',
+              )}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="grid gap-1 text-xs text-muted-foreground">
+            From
+            <input type="time" value={from} onChange={(event) => setFrom(event.target.value)} className={input} required />
+          </label>
+          <label className="grid gap-1 text-xs text-muted-foreground">
+            To
+            <input type="time" value={to} onChange={(event) => setTo(event.target.value)} className={input} required />
+          </label>
+        </div>
+        <button
+          type="submit"
+          disabled={!valid || saving}
+          className="inline-flex h-9 w-full items-center justify-center gap-2 rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
+        >
+          {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+          {valid ? `Log ${hm(minutes)} nap` : start && start.getTime() > Date.now() ? 'That hasn’t happened yet' : 'Pick a start and end'}
+        </button>
+        <p className="text-xs text-muted-foreground">
+          Time entries named <b className="font-medium text-foreground">Nap</b>, <b className="font-medium text-foreground">Power nap</b> or{' '}
+          <b className="font-medium text-foreground">Slept early</b>, or tagged <b className="font-medium text-foreground">#sleep</b>, count here too.
+        </p>
+      </form>
+    </Panel>
+  );
 };

@@ -1,4 +1,4 @@
-import { normalizeTaskType, toDateKey, type Task } from '../store/taskStore';
+import { normalizeTaskType, todayKey, type Task } from '../store/taskStore';
 
 /**
  * Picks what to do next, so there is one obvious thing instead of a list to
@@ -51,7 +51,7 @@ export const isQuickWin = (task: Task) => {
   return (task.estimatedDuration > 0 && task.estimatedDuration <= QUICK_WIN_MINUTES) || left === 1;
 };
 
-export const rankNextUp = (tasks: Task[], { lowEnergy = false, today = toDateKey(new Date()) } = {}): NextUp[] => {
+export const rankNextUp = (tasks: Task[], { lowEnergy = false, today = todayKey() } = {}): NextUp[] => {
   const open = tasks.filter((task) => normalizeTaskType(task.type) === 'todo' && task.status !== 'completed');
   const pool = lowEnergy ? open.filter(isQuickWin) : open;
   return pool

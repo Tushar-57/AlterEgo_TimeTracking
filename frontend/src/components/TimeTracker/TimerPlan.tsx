@@ -8,7 +8,7 @@ import { celebrate } from '../../lib/celebrate';
 import { useAuth } from '../../context/AuthContext';
 import { loadTaskBoard } from '../../store/taskBoardSync';
 import { formatElapsed, projectIdForTimer, stopTimer, switchTimer, useActiveTimer } from '../../store/activeTimer';
-import { normalizeTaskType, plannedFor, toDateKey, useTaskStore, type Task } from '../../store/taskStore';
+import { normalizeTaskType, plannedFor, todayKey, useTaskStore, type Task } from '../../store/taskStore';
 
 /**
  * Today's plan on the timer page: the few things picked this morning, one tap
@@ -22,7 +22,7 @@ export const TimerPlan = () => {
   const now = useNow(Boolean(timer?.taskId));
   const { toast } = useToast();
   const { user } = useAuth();
-  const today = toDateKey(new Date());
+  const today = todayKey();
 
   // Opening the timer page first thing should still show this morning's plan from another device.
   useEffect(() => {

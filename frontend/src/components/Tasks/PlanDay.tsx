@@ -7,14 +7,16 @@ import { rankNextUp } from '../../lib/nextUp';
 import {
   buildTask,
   countWinsToday,
+  dayKeyFromToday,
   leftFromBefore,
   plannedFor,
   savePlan,
-  toDateKey,
+  todayKey,
   useTaskStore,
   type Task,
 } from '../../store/taskStore';
-import { addDays, loadPrefs } from '../TimeTracker/timerData';
+import { inLateNight } from '../../lib/day';
+import { loadPrefs } from '../TimeTracker/timerData';
 import { useToast } from '../../hooks/use-toast';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../Calendar_updated/components/ui/dialog';
 
@@ -41,7 +43,7 @@ type Candidate = { task: Task; reason: string; carried: boolean };
  */
 export const PlanDayDialog = ({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) => {
   const tasks = useTaskStore((state) => state.tasks);
-  const today = toDateKey(new Date());
+  const today = todayKey();
   const [selected, setSelected] = useState<string[]>([]);
   const [showAll, setShowAll] = useState(false);
   const [draft, setDraft] = useState('');
@@ -250,8 +252,8 @@ type Fate = 'tomorrow' | 'let-go';
 export const WrapUpDialog = ({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) => {
   const tasks = useTaskStore((state) => state.tasks);
   const { toast } = useToast();
-  const today = toDateKey(new Date());
-  const tomorrow = toDateKey(addDays(new Date(), 1));
+  const today = todayKey();
+  const tomorrow = dayKeyFromToday(1);
   const [fates, setFates] = useState<Record<string, Fate>>({});
 
   const finished = tasks.filter((task) => task.type === 'todo' && task.completedDates.includes(today));
@@ -397,7 +399,7 @@ export const WrapUpDialog = ({ open, onOpenChange }: { open: boolean; onOpenChan
  */
 export const TodayPlanCard = () => {
   const tasks = useTaskStore((state) => state.tasks);
-  const today = toDateKey(new Date());
+  const today = todayKey();
   const [open, setOpen] = useState(false);
   const [wrapOpen, setWrapOpen] = useState(false);
   const [params, setParams] = useSearchParams();
@@ -415,11 +417,12 @@ export const TodayPlanCard = () => {
     setParams(next, { replace: true });
   }, [params, setParams]);
 
-  const evening = new Date().getHours() >= 16;
+  // Past midnight is still the evening of the day you are in.
+  const evening = new Date().getHours() >= 16 || inLateNight();
 
   const plan = plannedFor(tasks, today);
   const carried = leftFromBefore(tasks, today);
-  const tomorrowKey = toDateKey(addDays(new Date(), 1));
+  const tomorrowKey = dayKeyFromToday(1);
   const forTomorrow = tasks.filter((task) => task.plannedFor === tomorrowKey && task.status !== 'completed').length;
   const done = plan.filter((task) => task.status === 'completed').length;
   const wins = countWinsToday(tasks, today);

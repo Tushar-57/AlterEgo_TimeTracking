@@ -1,7 +1,8 @@
 import { create } from 'zustand';
 import { authHeaders } from '../lib/http';
 import { getStoredAuthToken } from '../utils/auth';
-import { toDateKey, useTaskStore, type Task } from './taskStore';
+import { todayKey, useTaskStore, type Task } from './taskStore';
+import { DAY_START_EVENT } from '../lib/day';
 
 /**
  * Keeps the task board and the server in step, independent of which page is open.
@@ -122,16 +123,22 @@ useTaskStore.subscribe((state, previous) => {
 window.addEventListener('pagehide', () => void flushTaskBoard());
 window.addEventListener('online', () => void flushTaskBoard());
 
-// A tab left open overnight still says "done today" in the morning.
-let shownDay = toDateKey(new Date());
+// A tab left open overnight still says "done today" in the morning. The day
+// turns at the day-start hour, not at midnight, and that hour can change.
+let shownDay = todayKey();
+const refreshIfNewDay = (force = false) => {
+  const today = todayKey();
+  if (force || today !== shownDay) {
+    shownDay = today;
+    useTaskStore.getState().refreshHabits();
+  }
+};
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') {
     void flushTaskBoard();
     return;
   }
-  const today = toDateKey(new Date());
-  if (today !== shownDay) {
-    shownDay = today;
-    useTaskStore.getState().refreshHabits();
-  }
+  refreshIfNewDay();
 });
+window.addEventListener(DAY_START_EVENT, () => refreshIfNewDay(true));
+window.setInterval(() => refreshIfNewDay(), 60_000);

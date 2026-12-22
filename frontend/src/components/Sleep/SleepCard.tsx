@@ -33,7 +33,13 @@ const words = (plan: Tonight, now: Date) => {
                 {plan.lastNight.slept >= plan.target ? ', the whole goal.' : `, ${hm(plan.target - plan.lastNight.slept)} under ${goal}.`}
               </>
             ),
-            note: `${at(plan.lastNight.signOff!.start)} → ${at(plan.lastNight.wake!.start)} · tonight, lights out by ${at(plan.lightsOut)}`,
+            note: [
+              plan.lastNight.signOff && plan.lastNight.wake ? `${at(plan.lastNight.signOff.start)} → ${at(plan.lastNight.wake.start)}` : '',
+              plan.lastNight.napMinutes ? `${hm(plan.lastNight.napMinutes)} of naps included` : '',
+              `tonight, lights out by ${at(plan.lightsOut)}`,
+            ]
+              .filter(Boolean)
+              .join(' · '),
           }
         : {
             // Morning only starts from a logged wake-up, so here it's the bedtime that's missing.
@@ -52,6 +58,7 @@ const words = (plan: Tonight, now: Date) => {
         line: (
           <>
             Sleep now and, with about {plan.latency} min to drift off, you’d get <b>{hm(plan.ifNow)}</b> before {wake}
+            {plan.napped > 0 && <>, {hm(plan.ifNow + plan.napped)} with today’s nap</>}
             {plan.shortBy > 0 ? <>, {hm(plan.shortBy)} under your {goal}.</> : '.'}
           </>
         ),
@@ -72,7 +79,9 @@ const words = (plan: Tonight, now: Date) => {
             Lights out in <b>{hm(left)}</b>, at {at(plan.lightsOut)}, for your full {goal} before {wake}.
           </>
         ),
-        note: 'Good moment to park what is open and write down the first thing for tomorrow.',
+        note: plan.napped
+          ? `You napped ${hm(plan.napped)} today, already counted toward tonight's ${goal}.`
+          : 'Good moment to park what is open and write down the first thing for tomorrow.',
       };
     }
     default:
@@ -83,7 +92,13 @@ const words = (plan: Tonight, now: Date) => {
             Lights out by <b>{at(plan.lightsOut)}</b> for {goal} before {wake}.
           </>
         ),
-        note: plan.lastNight?.slept != null ? `Last night: ${hm(plan.lastNight.slept)}.` : null,
+        note:
+          [
+            plan.lastNight?.slept != null ? `Last night: ${hm(plan.lastNight.slept)}.` : '',
+            plan.napped ? `Napped ${hm(plan.napped)} today; it counts toward tonight.` : '',
+          ]
+            .filter(Boolean)
+            .join(' ') || null,
       };
   }
 };

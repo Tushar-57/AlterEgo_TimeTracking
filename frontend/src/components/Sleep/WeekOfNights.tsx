@@ -47,11 +47,13 @@ type Column = {
 const tip = (column: Column, target: number) => {
   const day = column.evening.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
   const { night, minutes } = column;
-  if (minutes == null) return `${day}: no sign-off logged${night?.wake ? `, up at ${clockShort(night.wake.start)}` : ''}`;
+  if (minutes == null)
+    return `${day}: no sign-off logged${night?.wake ? `, up at ${clockShort(night.wake.start)}` : ''}${night?.napMinutes ? `, ${hm(night.napMinutes)} napped` : ''}`;
   if (column.pending) return `Tonight: about ${hm(minutes)} if you're asleep soon`;
   const span = night?.signOff && night.wake ? `${clockShort(night.signOff.start)} → ${clockShort(night.wake.start)}, ` : '';
   const gap = minutes >= target ? 'at your goal' : `${hm(target - minutes)} short`;
-  return `${day}: ${span}${hm(minutes)} asleep, ${gap}`;
+  const naps = night?.napMinutes ? ` (${hm(night.napMinutes)} of it napping)` : '';
+  return `${day}: ${span}${hm(minutes)} asleep${naps}, ${gap}`;
 };
 
 export const WeekOfNights = ({
@@ -129,7 +131,11 @@ export const WeekOfNights = ({
               <title>{tip(column, target)}</title>
               <path d={arch(x, ghostTop, COL, BASE)} fill="none" stroke="#ffffff" strokeOpacity="0.12" strokeDasharray="3 5" />
               <text x={cx} y={BASE - 14} textAnchor="middle" fontSize="11" fill="#ffffff" fillOpacity="0.28">
-                {column.night?.wake ? 'woke ' + clockShort(column.night.wake.start) : 'no log'}
+                {column.night?.napMinutes
+                  ? `${hm(column.night.napMinutes)} nap`
+                  : column.night?.wake
+                    ? 'woke ' + clockShort(column.night.wake.start)
+                    : 'no log'}
               </text>
               <Caption cx={cx} label={column.label} value="—" met={false} />
             </g>
@@ -176,6 +182,11 @@ export const WeekOfNights = ({
             <circle cx={cx} cy={moonY} r={9} fill={MOON} opacity={0.95} />
             <circle cx={cx + 18 * ratio} cy={moonY} r={9} fill="#121638" clipPath={`url(#${clip})`} />
             <circle cx={cx} cy={moonY} r={9} fill="none" stroke={MOON} strokeOpacity="0.35" strokeWidth="0.75" />
+            {column.night?.napMinutes ? (
+              <text x={cx} y={BASE - (column.night.signOff ? 22 : 8)} textAnchor="middle" fontSize="9.5" fill={GOLD} fillOpacity="0.75" className="tabular-nums">
+                +{hm(column.night.napMinutes)} nap
+              </text>
+            ) : null}
             {column.night?.signOff && (
               <text x={cx} y={BASE - 8} textAnchor="middle" fontSize="9.5" fill="#ffffff" fillOpacity="0.5" className="tabular-nums">
                 {clockShort(column.night.signOff.start)}

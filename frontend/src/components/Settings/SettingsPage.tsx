@@ -32,6 +32,7 @@ import { Shortcut } from '../CommandPalette/CommandPalette';
 import { addDays, fetchEntries, fetchProjects, fetchTags, formatDuration, isMarker, loadPrefs, savePrefs, startOfDay, type TimerPrefs } from '../TimeTracker/timerData';
 import { downloadCsv, entriesCsv } from '../Workspace/workspaceData';
 import { PageTitle } from '../Workspace/kit';
+import { DAY_START_CHOICES, getDayStartHour, hourLabel, setDayStartHour } from '../../lib/day';
 
 const CHAT_DOCKED_KEY = 'alterego_chat_docked';
 
@@ -134,6 +135,42 @@ const Choice = ({ active, onClick, children }: { active: boolean; onClick: () =>
     {children}
   </button>
 );
+
+/** When habits, to-dos and the daily plan move on to the next day. */
+const DayStartPicker = () => {
+  const [hour, setHour] = useState(getDayStartHour);
+  const pick = (next: number) => {
+    setDayStartHour(next);
+    setHour(next);
+  };
+  return (
+    <div className="mt-5">
+      <p className="text-sm font-medium text-foreground">New day starts at</p>
+      <div role="radiogroup" aria-label="New day starts at" className="mt-2 flex flex-wrap gap-1.5">
+        {DAY_START_CHOICES.map((choice) => (
+          <button
+            key={choice}
+            type="button"
+            role="radio"
+            aria-checked={hour === choice}
+            onClick={() => pick(choice)}
+            className={cn(
+              'h-9 min-w-[3.25rem] rounded-lg border px-3 text-sm font-medium tabular-nums transition-colors',
+              hour === choice ? 'border-primary bg-primary text-primary-foreground' : 'border-border text-foreground hover:bg-accent',
+            )}
+          >
+            {hourLabel(choice)}
+          </button>
+        ))}
+      </div>
+      <p className="mt-2 text-xs text-muted-foreground">
+        {hour === 0
+          ? 'Habits and today’s plan roll over at midnight.'
+          : `Up past midnight? Until ${hourLabel(hour)}, habits you tick and to-dos you finish still count for the day you’re in. On this device.`}
+      </p>
+    </div>
+  );
+};
 
 const SettingsPage = () => {
   const { mode, setMode } = useTheme();
@@ -329,6 +366,7 @@ const SettingsPage = () => {
                   hint="When a timebox ends or a timer runs long"
                 />
               </div>
+              <DayStartPicker />
             </Section>
 
             <Section id="appearance" title="Appearance" description="Applies across the whole app, on this device." icon={Sun}>

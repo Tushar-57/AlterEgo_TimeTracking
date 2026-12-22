@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { dayOf } from '../lib/day';
 
 export type TaskPriority = 'low' | 'medium' | 'high';
 export type TaskStatus = 'todo' | 'in-progress' | 'completed';
@@ -78,7 +79,8 @@ interface TaskState {
   updateTask: (id: string, updates: Partial<Task>) => void;
   deleteTask: (id: string) => void;
   updateTaskStatus: (id: string, status: TaskStatus) => void;
-  toggleTaskCompletion: (id: string, completedAt?: Date) => void;
+  /** Ticks or unticks a habit for `dayKey` (default: the day you are in). To-dos ignore it. */
+  toggleTaskCompletion: (id: string, dayKey?: string) => void;
   addStarterHabits: () => void;
 }
 
@@ -87,6 +89,20 @@ export const toDateKey = (date: Date) => {
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
+};
+
+/**
+ * The day you are in, as YYYY-MM-DD. Past midnight it is still yesterday
+ * until the day-start hour (see lib/day), so late-night ticks land on the
+ * day you were living.
+ */
+export const todayKey = (now: Date = new Date()) => toDateKey(dayOf(now));
+
+/** The day `days` away from the one you are in. */
+export const dayKeyFromToday = (days: number, now: Date = new Date()) => {
+  const date = dayOf(now);
+  date.setDate(date.getDate() + days);
+  return toDateKey(date);
 };
 
 export const normalizeTaskType = (rawType: unknown): TaskType => {
@@ -105,7 +121,7 @@ const normalizeTaskStatus = (rawStatus: unknown): TaskStatus => {
  * the morning.
  */
 export const countCurrentRun = (isDone: (dateKey: string) => boolean) => {
-  const cursor = new Date();
+  const cursor = dayOf();
   if (!isDone(toDateKey(cursor))) {
     cursor.setDate(cursor.getDate() - 1);
   }
@@ -138,7 +154,7 @@ const normalizeTask = (task: Task): Task => {
     priority: ['low', 'medium', 'high'].includes(task.priority) ? task.priority : 'medium',
     status:
       type === 'habit'
-        ? days.has(toDateKey(new Date()))
+        ? days.has(todayKey())
           ? 'completed'
           : 'in-progress'
         : normalizeTaskStatus(task.status),
@@ -162,7 +178,7 @@ const withTodoStatus = (task: Task, status: TaskStatus): Task => ({
   ...task,
   status,
   completedDates:
-    status !== 'completed' ? [] : task.status === 'completed' ? task.completedDates : [toDateKey(new Date())],
+    status !== 'completed' ? [] : task.status === 'completed' ? task.completedDates : [todayKey()],
 });
 
 const buildStarterHabit = (overrides: Pick<Task, 'title' | 'description' | 'estimatedDuration' | 'streakTarget'>): Task => {
@@ -252,12 +268,11 @@ export const useTaskStore = create<TaskState>()(
             pending: { ...state.pending, [id]: 'delete' as const },
           })),
         updateTaskStatus: (id, status) => change(id, (task) => withTodoStatus(task, status)),
-        toggleTaskCompletion: (id, completedAt = new Date()) =>
+        toggleTaskCompletion: (id, dayKey = todayKey()) =>
           change(id, (task) => {
             if (normalizeTaskType(task.type) === 'todo') {
               return withTodoStatus(task, task.status === 'completed' ? 'todo' : 'completed');
             }
-            const dayKey = toDateKey(completedAt);
             return {
               ...task,
               completedDates: task.completedDates.includes(dayKey)
@@ -322,7 +337,7 @@ export const removeTaskStep = (taskId: string, stepId: string) =>
 const isOpenTodo = (task: Task) => normalizeTaskType(task.type) === 'todo' && task.status !== 'completed';
 
 /** To-dos picked for `today`, open or finished today, in the order they were picked. */
-export const plannedFor = (tasks: Task[], today = toDateKey(new Date())) =>
+export const plannedFor = (tasks: Task[], today = todayKey()) =>
   tasks.filter(
     (task) =>
       normalizeTaskType(task.type) === 'todo' &&
@@ -331,11 +346,11 @@ export const plannedFor = (tasks: Task[], today = toDateKey(new Date())) =>
   );
 
 /** Open to-dos that were planned for an earlier day and did not happen. */
-export const leftFromBefore = (tasks: Task[], today = toDateKey(new Date())) =>
+export const leftFromBefore = (tasks: Task[], today = todayKey()) =>
   tasks.filter((task) => isOpenTodo(task) && Boolean(task.plannedFor) && (task.plannedFor as string) < today);
 
 /** Puts exactly `ids` on today's plan. Unpicked leftovers from earlier days are let go, not carried forever. */
-export const savePlan = (ids: string[], today = toDateKey(new Date())) => {
+export const savePlan = (ids: string[], today = todayKey()) => {
   const state = useTaskStore.getState();
   const picked = new Set(ids);
   for (const task of state.tasks) {
@@ -347,12 +362,12 @@ export const savePlan = (ids: string[], today = toDateKey(new Date())) => {
   }
 };
 
-export const togglePlannedToday = (id: string, today = toDateKey(new Date())) => {
+export const togglePlannedToday = (id: string, today = todayKey()) => {
   const state = useTaskStore.getState();
   const task = state.tasks.find((candidate) => candidate.id === id);
   if (task) state.updateTask(id, { plannedFor: task.plannedFor === today ? undefined : today });
 };
 
 /** Today's finished to-dos and ticked habits. */
-export const countWinsToday = (tasks: Task[], today = toDateKey(new Date())) =>
+export const countWinsToday = (tasks: Task[], today = todayKey()) =>
   tasks.filter((task) => task.completedDates.includes(today)).length;

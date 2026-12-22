@@ -7,7 +7,7 @@ import { authHeaders } from '../../lib/http';
 import { loadTaskBoard, useTaskBoardStatus } from '../../store/taskBoardSync';
 import { projectIdForTimer, switchTimer, useActiveTimer } from '../../store/activeTimer';
 import { useToast } from '../../hooks/use-toast';
-import { plannedFor, toDateKey, useTaskStore } from '../../store/taskStore';
+import { plannedFor, toDateKey, todayKey, useTaskStore } from '../../store/taskStore';
 import { fetchTrackedEntries, type TrackedEntry } from '../Workspace/trackedTime';
 
 /**
@@ -110,7 +110,7 @@ export const TodayBand = ({ refreshOn }: { refreshOn?: unknown }) => {
     };
   }, [token, refreshOn, timerVersion]);
 
-  const today = toDateKey(new Date());
+  const today = todayKey();
 
   const habits = useMemo(() => tasks.filter((task) => task.type === 'habit'), [tasks]);
   const habitsLeft = habits.filter((habit) => !habit.completedDates.includes(today));

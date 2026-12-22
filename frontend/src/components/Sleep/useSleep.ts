@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNow } from '../../hooks/useNow';
 import { useActiveTimer } from '../../store/activeTimer';
-import { addDays, fetchEntries, isMarker, startOfDay, type Entry } from '../TimeTracker/timerData';
+import { addDays, fetchEntries, fetchTags, isMarker, startOfDay, type Entry } from '../TimeTracker/timerData';
 import {
   SLEEP_EVENT,
   buildNights,
   cachedProfile,
   fetchSleepProfile,
+  isSleepEntry,
   loadSleepPrefs,
   loadSnooze,
   planTonight,
@@ -18,6 +19,15 @@ import {
 } from './sleepModel';
 
 let profilePromise: Promise<SleepProfile> | null = null;
+let tagNamesPromise: Promise<Map<number, string>> | null = null;
+/** Tag names, once per page load: a #sleep or #nap tag marks an entry as sleep. */
+const loadTagNames = () =>
+  (tagNamesPromise ??= fetchTags()
+    .then((tags) => new Map(tags.map((tag) => [tag.id, tag.name])))
+    .catch(() => {
+      tagNamesPromise = null;
+      return new Map<number, string>();
+    }));
 
 /**
  * Everything the sleep views need: the last few weeks of markers turned into
@@ -26,6 +36,7 @@ let profilePromise: Promise<SleepProfile> | null = null;
  */
 export const useSleep = (days = 21) => {
   const [markers, setMarkers] = useState<Entry[]>([]);
+  const [sleeps, setSleeps] = useState<Entry[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
   const [prefs, setPrefs] = useState<SleepPrefs>(loadSleepPrefs);
@@ -40,10 +51,11 @@ export const useSleep = (days = 21) => {
   useEffect(() => {
     let cancelled = false;
     const today = startOfDay(new Date());
-    fetchEntries(addDays(today, -days), addDays(today, 2))
-      .then((entries) => {
+    Promise.all([fetchEntries(addDays(today, -days), addDays(today, 2)), loadTagNames()])
+      .then(([entries, tagNames]) => {
         if (cancelled) return;
         setMarkers(entries.filter(isMarker));
+        setSleeps(entries.filter((entry) => isSleepEntry(entry, tagNames)));
         setFailed(false);
       })
       .catch(() => !cancelled && setFailed(true))
@@ -72,7 +84,13 @@ export const useSleep = (days = 21) => {
     };
   }, [reload]);
 
-  const nights = useMemo(() => buildNights(markers, prefs.latency), [markers, prefs.latency]);
+  // A nap timer still running keeps counting, so the nights follow the clock too.
+  const napRunning = sleeps.some((entry) => entry.running);
+  const nights = useMemo(
+    () => buildNights(markers, prefs.latency, sleeps, napRunning ? now : Date.now()),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [markers, prefs.latency, sleeps, napRunning && now],
+  );
   // The tick can lag a just-logged marker by up to 30s; never plan from a clock behind it.
   const tonight = useMemo(() => planTonight(nights, prefs, profile, new Date(Math.max(now, Date.now()))), [nights, prefs, profile, now]);
   const wake = useMemo(() => usualWake(nights, prefs, profile), [nights, prefs, profile]);
@@ -81,6 +99,7 @@ export const useSleep = (days = 21) => {
     loaded,
     failed,
     markers,
+    sleeps,
     nights,
     tonight,
     wake,

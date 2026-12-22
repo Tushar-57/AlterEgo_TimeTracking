@@ -5,8 +5,10 @@ import { addDays, createEntry, fetchEntries, isMarker, startOfDay, updateEntry, 
 /*
  * Sleep is read from the two day markers the Timer page already logs:
  * "Sign-off" (going to bed) and "Wake-up". A night is a sign-off and the
- * first wake-up after it. Nothing new is stored on the server; the few
- * preferences that are only about this device live in localStorage.
+ * first wake-up after it. Naps and early sleeps come from ordinary time
+ * entries named or tagged as sleep ("Nap", "Slept early", #sleep) and are
+ * added to the night they lead into. Nothing new is stored on the server;
+ * the few preferences that are only about this device live in localStorage.
  */
 
 export type MarkerKind = 'Wake-up' | 'Sign-off';
@@ -125,9 +127,55 @@ export type Night = {
   evening: Date;
   signOff: Entry | null;
   wake: Entry | null;
-  /** Minutes asleep, counting the time it takes to drift off, when both ends are known. */
+  /** Minutes between sign-off and wake-up, less the time it takes to drift off. */
+  main: number | null;
+  /** Sleep logged as time entries in the day leading into this night: naps, an early few hours. */
+  naps: Entry[];
+  /** Minutes of those naps, leaving out any part already inside sign-off → wake-up. */
+  napMinutes: number;
+  /**
+   * Minutes asleep in all: the main sleep plus the naps. Known when both ends
+   * of the night are logged, or when the sleep entries alone make a night's
+   * worth (someone who logged "Sleep 23:00–07:00" as an entry).
+   */
   slept: number | null;
 };
+
+/** Words that make a time entry sleep: "Nap", "Power nap", "Slept early", "Sleep". */
+const SLEEP_TITLE =
+  /^(?:(?:a|an|quick|short|long|power|cat|afternoon|evening|morning|early|late|lunch|mid-?day|day|extra|catch-?up)\s+)*(?:nap|naps|napping|napped|sleep|sleeping|slept|siesta|snooze|snoozed)(?:\s+(?:early|in|again|time|break|nap|more))*$/;
+const SLEEP_LABEL = /^(?:sleep|sleeping|nap|naps|napping|rest)$/;
+
+const words = (text: string | null | undefined) =>
+  (text ?? '')
+    .toLowerCase()
+    .replace(/[^a-z\s-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+/**
+ * A time entry that is sleep rather than work. Named for it ("Nap",
+ * "Slept early"), or filed under a project or tag called Sleep or Nap.
+ * "Sleep page redesign" is work, so a name has to be about sleep alone.
+ */
+export const isSleepEntry = (entry: Entry, tagNames: Map<number, string> = new Map()) => {
+  if (isMarker(entry)) return false;
+  if (SLEEP_TITLE.test(words(entry.description))) return true;
+  if (entry.projectName && SLEEP_LABEL.test(words(entry.projectName))) return true;
+  return entry.tagIds.some((id) => SLEEP_LABEL.test(words(tagNames.get(id))));
+};
+
+/** Minutes of `entry` (a running one counts up to now), less any part inside [from, to]. */
+const minutesOutside = (entry: Entry, from: Date | null, to: Date | null, now: number) => {
+  const start = entry.start.getTime();
+  const end = entry.end?.getTime() ?? now;
+  let ms = Math.max(0, end - start);
+  if (from && to) ms -= Math.max(0, Math.min(end, to.getTime()) - Math.max(start, from.getTime()));
+  return Math.max(0, Math.round(ms / MINUTE));
+};
+
+/** Sleep entries alone count as a night once they add up to this. Less is a nap, not a night. */
+const NIGHT_FROM_ENTRIES = 3 * 60;
 
 /** The evening a sign-off belongs to: 00:40 on Tuesday is Monday night. */
 export const eveningOf = (date: Date) => startOfDay(new Date(date.getTime() - NIGHT_ROLLOVER_HOUR * HOUR));
@@ -138,17 +186,18 @@ export const eveningOf = (date: Date) => startOfDay(new Date(date.getTime() - NI
  */
 export const isBedtime = (date: Date) => date.getHours() >= 19 || date.getHours() < NIGHT_ROLLOVER_HOUR;
 
-export const buildNights = (markers: Entry[], latency: number): Night[] => {
+export const buildNights = (markers: Entry[], latency: number, sleeps: Entry[] = [], now = Date.now()): Night[] => {
   const offs = markers
     .filter((entry) => entry.description === 'Sign-off' && isBedtime(entry.start))
     .sort((a, b) => a.start.getTime() - b.start.getTime());
   const wakes = markers.filter((entry) => entry.description === 'Wake-up').sort((a, b) => a.start.getTime() - b.start.getTime());
   const byEvening = new Map<number, Night>();
+  const blank = (evening: Date): Night => ({ evening, signOff: null, wake: null, main: null, naps: [], napMinutes: 0, slept: null });
 
   for (const off of offs) {
     const evening = eveningOf(off.start);
     // The latest sign-off of an evening wins: it is the one that stuck.
-    byEvening.set(evening.getTime(), { evening, signOff: off, wake: null, slept: null });
+    byEvening.set(evening.getTime(), { ...blank(evening), signOff: off });
   }
   for (const wake of wakes) {
     const evening = addDays(startOfDay(wake.start), -1);
@@ -156,13 +205,29 @@ export const buildNights = (markers: Entry[], latency: number): Night[] => {
     if (night && !night.wake && night.signOff && wake.start > night.signOff.start && wake.start.getTime() - night.signOff.start.getTime() < 20 * HOUR) {
       night.wake = wake;
     } else if (!night) {
-      byEvening.set(evening.getTime(), { evening, signOff: null, wake, slept: null });
+      byEvening.set(evening.getTime(), { ...blank(evening), wake });
     }
+  }
+  // A nap belongs to the night it leads into: 3pm Tuesday and 9pm Tuesday both count toward Tuesday night.
+  for (const nap of [...sleeps].sort((a, b) => a.start.getTime() - b.start.getTime())) {
+    const evening = eveningOf(nap.start);
+    let night = byEvening.get(evening.getTime());
+    if (!night) {
+      night = blank(evening);
+      byEvening.set(evening.getTime(), night);
+    }
+    night.naps.push(nap);
   }
   for (const night of byEvening.values()) {
     if (night.signOff && night.wake) {
-      night.slept = Math.max(0, Math.round((night.wake.start.getTime() - night.signOff.start.getTime()) / MINUTE - latency));
+      night.main = Math.max(0, Math.round((night.wake.start.getTime() - night.signOff.start.getTime()) / MINUTE - latency));
     }
+    night.napMinutes = night.naps.reduce(
+      (sum, nap) => sum + minutesOutside(nap, night.signOff?.start ?? null, night.wake?.start ?? null, now),
+      0,
+    );
+    night.slept =
+      night.main != null ? night.main + night.napMinutes : night.napMinutes >= NIGHT_FROM_ENTRIES ? night.napMinutes : null;
   }
   return [...byEvening.values()].sort((a, b) => a.evening.getTime() - b.evening.getTime());
 };
@@ -237,8 +302,10 @@ export type Tonight = {
   /** Lights-out times that end on a whole 90-minute cycle, still ahead. */
   cycleTimes: { at: Date; cycles: number }[];
   signOff: Entry | null;
-  /** Minutes you'll get from the sign-off you logged. */
+  /** Minutes you'll get from the sign-off you logged, naps today included. */
   projected: number | null;
+  /** Minutes napped since this morning; they count toward tonight. */
+  napped: number;
   lastNight: Night | null;
 };
 
@@ -279,10 +346,14 @@ export const planTonight = (nights: Night[], prefs: SleepPrefs, profile: SleepPr
     target,
     latency,
     ifNow,
-    shortBy: Math.max(0, target - ifNow),
+    // Today's naps are already in the bank: only the rest has to come from tonight.
+    shortBy: Math.max(0, target - ifNow - (current?.napMinutes ?? 0)),
     cycleTimes,
     signOff,
-    projected: signOff ? Math.max(0, Math.round((wake.getTime() - signOff.start.getTime()) / MINUTE - latency)) : null,
+    projected: signOff
+      ? Math.max(0, Math.round((wake.getTime() - signOff.start.getTime()) / MINUTE - latency)) + (current?.napMinutes ?? 0)
+      : null,
+    napped: current?.napMinutes ?? 0,
     lastNight: previous,
   };
 };
@@ -314,6 +385,20 @@ export const logMarker = async (kind: MarkerKind, at: Date, markers: Entry[], no
   const draft = markerDraft(kind, at, note ?? (kind === 'Wake-up' ? 'Wake-up logged.' : 'Sign-off logged.'));
   if (existing) await updateEntry(existing, draft);
   else await createEntry(draft);
+  announce();
+};
+
+/** A nap (or an early few hours) as an ordinary time entry, so it shows on the calendar too. */
+export const logNap = async (start: Date, end: Date, title = 'Nap') => {
+  await createEntry({
+    description: title,
+    start,
+    end,
+    projectId: null,
+    tagIds: [],
+    billable: false,
+    notes: 'Logged from the Sleep page.',
+  });
   announce();
 };
 
