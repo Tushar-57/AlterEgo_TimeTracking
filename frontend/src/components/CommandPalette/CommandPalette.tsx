@@ -7,6 +7,7 @@ import {
   ArrowRightLeft,
   Check,
   CircleCheck,
+  Compass,
   CornerDownLeft,
   History,
   Keyboard,
@@ -38,6 +39,7 @@ import {
   type RecentTimer,
 } from '../../store/activeTimer';
 import { QuickTaskChips } from '../QuickTaskChips';
+import { startTour } from '../Tour/tourStore';
 import { openFocus } from '../Focus/focusStore';
 import { at as clockTime, logMarkerNow, saveSnooze, snoozeFor } from '../Sleep/sleepModel';
 import { celebrate } from '../../lib/celebrate';
@@ -405,6 +407,14 @@ export const CommandPalette = () => {
                       hint={<Shortcut keys={['F']} />}
                     >
                       Focus on one thing…
+                    </Item>
+                    <Item
+                      value="show me around"
+                      keywords={['tour help guide how it works']}
+                      icon={Compass}
+                      onSelect={() => run(startTour)}
+                    >
+                      Show me around
                     </Item>
                     <Item
                       value="new task"

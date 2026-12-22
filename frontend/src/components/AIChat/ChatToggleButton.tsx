@@ -14,6 +14,7 @@ const ChatToggleButton: React.FC = () => {
       type="button"
       onClick={toggleChat}
       aria-label="Open chat"
+      data-tour="ask"
       className="fixed right-4 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-40 hidden items-center gap-2 rounded-full bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground shadow-lg transition-opacity hover:opacity-90 md:right-8 md:bottom-8 md:inline-flex"
     >
       <Sparkles className="h-5 w-5" />

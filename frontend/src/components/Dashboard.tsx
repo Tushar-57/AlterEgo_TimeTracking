@@ -647,7 +647,7 @@ export const Dashboard = () => {
       </div>
 
       <div className="grid gap-4 lg:min-h-0 lg:flex-1 xl:grid-cols-[minmax(0,1fr)_19rem]">
-        <section className="flex h-[78dvh] min-h-[28rem] flex-col overflow-hidden rounded-2xl border border-border bg-card lg:h-auto lg:min-h-0">
+        <section data-tour="calendar" className="flex h-[78dvh] min-h-[28rem] flex-col overflow-hidden rounded-2xl border border-border bg-card lg:h-auto lg:min-h-0">
           {/* Toolbar */}
           <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2.5">
             <div className="flex items-center">

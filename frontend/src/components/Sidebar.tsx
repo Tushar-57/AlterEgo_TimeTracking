@@ -7,6 +7,7 @@ import {
   BarChart3,
   CalendarCheck2,
   Briefcase,
+  Compass,
   Database,
   FileText,
   FolderKanban,
@@ -28,6 +29,7 @@ import ThemeToggle from './ThemeToggle';
 import { SidebarTimer } from './TimerStatus';
 import { DESTINATIONS } from './CommandPalette/navigation';
 import { modKey, openPalette, openShortcuts } from './CommandPalette/paletteStore';
+import { startTour } from './Tour/tourStore';
 
 const SHORTCUT_BY_PATH = new Map(DESTINATIONS.filter((d) => d.key).map((d) => [d.to, d.key!.toUpperCase()]));
 
@@ -72,8 +74,8 @@ const NavItem = ({ icon: Icon, label, to, external, onNavigate }: NavItemProps) 
   );
 };
 
-const NavGroup = ({ label, children }: { label: string; children: React.ReactNode }) => (
-  <div className="mb-4">
+const NavGroup = ({ label, tourName, children }: { label: string; tourName?: string; children: React.ReactNode }) => (
+  <div className="mb-4" data-tour={tourName}>
     <div className="mb-1 px-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground/70">
       {label}
     </div>
@@ -151,6 +153,7 @@ const Sidebar = ({ mobileOpen, onMobileClose }: SidebarProps) => {
 
         <button
           type="button"
+          data-tour="search"
           onClick={() => {
             onMobileClose();
             openPalette('all');
@@ -179,7 +182,7 @@ const Sidebar = ({ mobileOpen, onMobileClose }: SidebarProps) => {
 
           {/* These four open the other half of the same product, so they carry
               the names those screens actually use. */}
-          <NavGroup label="Alter Ego">
+          <NavGroup label="Alter Ego" tourName="alter-ego">
             <NavItem icon={Sparkles} label="Talk" to="/coach/chat" external onNavigate={onMobileClose} />
             <NavItem icon={CalendarCheck2} label="Today" to="/coach/notifications" external onNavigate={onMobileClose} />
             <NavItem icon={BarChart2} label="Insights" to="/coach/analytics" external onNavigate={onMobileClose} />
@@ -192,6 +195,18 @@ const Sidebar = ({ mobileOpen, onMobileClose }: SidebarProps) => {
             <NavItem icon={FileText} label="Invoices" to="/invoices" onNavigate={onMobileClose} />
             <NavItem icon={Tag} label="Tags" to="/tags" onNavigate={onMobileClose} />
           </NavGroup>
+
+          <button
+            type="button"
+            onClick={() => {
+              onMobileClose();
+              startTour();
+            }}
+            className="mb-2 flex items-center gap-3 rounded-lg px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Compass className="h-[18px] w-[18px] shrink-0" />
+            Show me around
+          </button>
         </nav>
 
         <div className="mt-2 space-y-2 border-t border-border pt-3">

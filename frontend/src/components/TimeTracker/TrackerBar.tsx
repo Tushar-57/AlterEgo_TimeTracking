@@ -198,6 +198,7 @@ export const TrackerBar = forwardRef<TrackerBarHandle, Props>(
 
     return (
       <section
+        data-tour="timer"
         aria-label={running ? 'Running timer' : 'Start a timer'}
         className={cn(
           'relative z-20 rounded-2xl border bg-card shadow-sm transition-colors',

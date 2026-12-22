@@ -757,7 +757,9 @@ const ProfilePage = () => {
           </article>
         </section>
 
-        <ProfileGoals goals={snapshot.goals} saving={saving} onSave={(next) => handleSave(undefined, next)} />
+        <div data-tour="goals">
+          <ProfileGoals goals={snapshot.goals} saving={saving} onSave={(next) => handleSave(undefined, next)} />
+        </div>
 
         <section className="space-y-4">
           <div className="flex flex-col gap-3 pt-2 sm:flex-row sm:items-end sm:justify-between">

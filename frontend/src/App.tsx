@@ -15,7 +15,7 @@ import { AuthProvider, useAuth, LoadingSpinner } from './context/AuthContext';
 import { Dashboard } from './components/Dashboard';
 import { UserTagPage } from './components/UserTags';
 import { Toaster } from './components/ui/toaster';
-import ChatOnboarding from './components/Onboarding/ChatOnboarding';
+import { Setup } from './components/Onboarding/Setup';
 import CoachWorkspace from './components/Integration/CoachWorkspace';
 import ProfilePage from './components/Profile/ProfilePage';
 import SettingsPage from './components/Settings/SettingsPage';
@@ -31,6 +31,8 @@ import { SleepPage } from './components/Sleep/SleepPage';
 import { SleepWatcher } from './components/Sleep/SleepWatcher';
 import CommandPalette from './components/CommandPalette/CommandPalette';
 import ShortcutsDialog from './components/CommandPalette/ShortcutsDialog';
+import { Tour } from './components/Tour/Tour';
+import { offerTour } from './components/Tour/tourStore';
 import FocusMode from './components/Focus/FocusMode';
 import { useGlobalShortcuts } from './components/CommandPalette/useGlobalShortcuts';
 import { openPalette } from './components/CommandPalette/paletteStore';
@@ -85,8 +87,9 @@ const ProtectedOnboarding = () => {
   }
 
   return (
-    <ChatOnboarding
-      onComplete={() => {
+    <Setup
+      onComplete={(firstTime) => {
+        if (firstTime) offerTour();
         setOnboardingCompleted(true);
         // Leave explicitly: on a redo the flag was already true, so the guard
         // above never fired and the finished flow sat on an empty page.
@@ -241,6 +244,7 @@ const ProtectedRoutes = () => {
           <button
             type="button"
             onClick={() => openPalette('all')}
+            data-tour="search"
             className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-border bg-background text-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
             aria-label="Search and commands"
           >
@@ -307,6 +311,7 @@ const ProtectedRoutes = () => {
         <SleepWatcher />
         <FullScreenChat />
         <ChatToggleButton />
+        <Tour />
       </div>
     </ChatProvider>
   );

@@ -72,6 +72,7 @@ export const MobileNav = ({ onMore, moreOpen }: { onMore: () => void; moreOpen: 
                 type="button"
                 onClick={() => setQuickOpen(true)}
                 aria-label="Quick add"
+                data-tour="quick-add"
                 aria-haspopup="dialog"
                 className={cn(
                   '-mt-5 inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-lg shadow-primary/30 ring-4 ring-background transition-transform active:scale-95',
@@ -92,7 +93,7 @@ export const MobileNav = ({ onMore, moreOpen }: { onMore: () => void; moreOpen: 
             />
           )
         )}
-        <NavButton label="More" icon={Menu} active={moreOpen} onClick={onMore} />
+        <NavButton label="More" icon={Menu} active={moreOpen} onClick={onMore} tourName="more" />
       </nav>
 
       <Dialog open={quickOpen} onOpenChange={setQuickOpen}>
@@ -132,6 +133,7 @@ const NavButton = ({
   active,
   live = false,
   onClick,
+  tourName,
 }: {
   label: string;
   icon: ComponentType<{ className?: string }>;
@@ -139,9 +141,11 @@ const NavButton = ({
   /** A timer is running: the label is its elapsed time. */
   live?: boolean;
   onClick: () => void;
+  tourName?: string;
 }) => (
   <button
     type="button"
+    data-tour={tourName}
     onClick={onClick}
     aria-current={active ? 'page' : undefined}
     className={cn(

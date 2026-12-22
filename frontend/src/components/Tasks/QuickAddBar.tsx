@@ -42,6 +42,7 @@ export const QuickAddBar = ({ type }: { type: TaskType }) => {
 
   return (
     <form
+      data-tour="tasks"
       onSubmit={(event) => {
         event.preventDefault();
         submit();

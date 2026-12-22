@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  Compass,
   ArrowRight,
   Bell,
   Check,
@@ -21,6 +22,7 @@ import {
   Volume2,
 } from 'lucide-react';
 
+import { startTour } from '../Tour/tourStore';
 import { cn } from '../../lib/utils';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
@@ -284,7 +286,21 @@ const SettingsPage = () => {
   return (
     <div className="min-h-full bg-background px-4 py-6 sm:px-6 md:px-8">
       <div className="mx-auto w-full max-w-5xl space-y-6">
-        <PageTitle icon={SettingsIcon} title="Settings" description="How it looks, how it behaves, and what syncs to the other half." />
+        <PageTitle
+          icon={SettingsIcon}
+          title="Settings"
+          description="How it looks, how it behaves, and what syncs to the other half."
+          actions={
+            <button
+              type="button"
+              onClick={startTour}
+              className="inline-flex min-h-10 items-center gap-2 self-start rounded-lg border border-border bg-card px-3 text-sm font-medium text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Compass className="h-4 w-4" />
+              Show me around
+            </button>
+          }
+        />
 
         <div className="grid gap-6 lg:grid-cols-[12rem_minmax(0,1fr)]">
           <nav aria-label="Settings sections" className="hidden lg:block">

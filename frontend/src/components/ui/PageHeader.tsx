@@ -17,6 +17,7 @@ type PageHeaderProps = {
  */
 export const PageHeader = ({ title, description, icon: Icon, actions, className }: PageHeaderProps) => (
   <div
+    data-tour="page-title"
     className={cn(
       'flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-center sm:justify-between',
       className,

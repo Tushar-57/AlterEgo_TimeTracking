@@ -1,5 +1,13 @@
 import React, { createContext, useContext, useState, ReactNode, useCallback, useMemo } from 'react';
-import { Message } from '../Onboarding/utils/onboardingUtils';
+
+export type Message = {
+  id: string;
+  sender: 'user' | 'assistant';
+  content: ReactNode;
+  isRendered: boolean;
+  timestamp: Date;
+  additionalContent: string;
+};
 
 interface ChatContextType {
   isChatOpen: boolean;

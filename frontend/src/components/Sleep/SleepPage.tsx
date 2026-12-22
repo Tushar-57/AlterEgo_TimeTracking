@@ -58,7 +58,9 @@ export const SleepPage = () => {
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
         {/* The nap form sits under the card and the settings panel stretches, so both columns end on one line. */}
         <div className="min-w-0 space-y-4">
-          <SleepCard sleep={sleep} />
+          <div data-tour="sleep">
+            <SleepCard sleep={sleep} />
+          </div>
           <NapLogger />
         </div>
         <SleepSettings sleep={sleep} />

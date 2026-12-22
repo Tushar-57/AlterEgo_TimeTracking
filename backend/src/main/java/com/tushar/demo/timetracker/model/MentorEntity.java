@@ -32,6 +32,11 @@ public class MentorEntity {
     public void setStyle(String style) { this.style = style; }
     public String getName() { return name; }
     public void setName(String name) { this.name = name; }
-    public String getAvatar() { return avatar; }
+    public String getAvatar() { return servedPath(avatar); }
     public void setAvatar(String avatar) { this.avatar = avatar; }
+
+    /** Setup used to save the picture's place in the source folder, which no live site serves. */
+    static String servedPath(String avatar) {
+        return avatar != null && avatar.startsWith("src/public/") ? avatar.substring("src/public".length()) : avatar;
+    }
 }

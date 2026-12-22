@@ -162,7 +162,7 @@ public class OnboardingEntity {
     public void setMentor(MentorEntity mentor) { this.mentor = mentor; }
     public String getPreferredTone() { return preferredTone; }
     public void setPreferredTone(String preferredTone) { this.preferredTone = preferredTone; }
-    public String getCoachAvatar() { return coachAvatar; }
+    public String getCoachAvatar() { return MentorEntity.servedPath(coachAvatar); }
     public void setCoachAvatar(String coachAvatar) { this.coachAvatar = coachAvatar; }
     public String getCoachPreferences() { return coachPreferences; }
     public void setCoachPreferences(String coachPreferences) { this.coachPreferences = coachPreferences; }
