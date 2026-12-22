@@ -2,13 +2,16 @@ package com.tushar.demo.timetracker.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.mail.MessagingException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.mail.MailException;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 import java.io.IOException;
+import java.io.UnsupportedEncodingException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -23,6 +26,7 @@ public class MailerooEmailService {
     private static final Logger logger = LoggerFactory.getLogger(MailerooEmailService.class);
 
     private final ObjectMapper objectMapper;
+    private final GmailSender gmail;
     private final HttpClient httpClient;
     private final boolean mailEnabled;
     private final String mailerooBaseUrl;
@@ -34,6 +38,7 @@ public class MailerooEmailService {
 
     public MailerooEmailService(
         ObjectMapper objectMapper,
+        GmailSender gmail,
         @Value("${app.mail.enabled:true}") boolean mailEnabled,
         @Value("${app.mail.maileroo.base-url:https://smtp.maileroo.com/api/v2}") String mailerooBaseUrl,
         @Value("${app.mail.maileroo.api-key:}") String apiKey,
@@ -43,6 +48,7 @@ public class MailerooEmailService {
         @Value("${app.mail.request-timeout-ms:5000}") int requestTimeoutMs
     ) {
         this.objectMapper = objectMapper;
+        this.gmail = gmail;
         this.mailEnabled = mailEnabled;
         this.mailerooBaseUrl = mailerooBaseUrl;
         this.apiKey = apiKey;
@@ -126,6 +132,20 @@ public class MailerooEmailService {
         if (!mailEnabled) {
             logger.info("Mail delivery is disabled. Skipping outbound email for {}", recipientEmail);
             return DeliveryResult.failed("MAIL_DISABLED");
+        }
+
+        // Maileroo reaches everyone only from a domain of our own. Until there is one,
+        // a Gmail account does the sending; without its two settings, this is skipped.
+        if (gmail.isConfigured()) {
+            try {
+                gmail.send(recipientEmail, fromName, subject, plain, html);
+                logger.info("Gmail delivery accepted for {}", recipientEmail);
+                return DeliveryResult.sent("EMAIL_SENT");
+            } catch (MailException | MessagingException | UnsupportedEncodingException ex) {
+                String failureMessage = "Gmail delivery failed for " + recipientEmail + ": " + ex.getMessage();
+                logger.error(failureMessage);
+                return handleFailure(failureMessage);
+            }
         }
 
         if (!StringUtils.hasText(apiKey) || !StringUtils.hasText(fromEmail)) {
