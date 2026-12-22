@@ -26,6 +26,9 @@ export interface Nudge {
   created_at: string;
 }
 
+/** Fired when a check-in's time has come and this window is being looked at. */
+export const CHECK_IN_DUE = 'alterego:check-in-due';
+
 const POLL_MS = 60_000;
 
 export function browserNotificationState(): NotificationPermission | 'unsupported' {
@@ -100,7 +103,13 @@ export function useNudges({ onOpen, enabled = true }: UseNudgesOptions = {}) {
         }
       }
 
-      toast({ title: nudge.title, description: nudge.body });
+      // Two of the three ask for a check-in, and a card on the page already
+      // does that and stays until answered. A toast too would say it twice.
+      if (nudge.beat === 'morning' || nudge.beat === 'evening') {
+        window.dispatchEvent(new CustomEvent(CHECK_IN_DUE));
+      } else {
+        toast({ title: nudge.title, description: nudge.body });
+      }
       void markSeen(nudge);
     },
     [markSeen],

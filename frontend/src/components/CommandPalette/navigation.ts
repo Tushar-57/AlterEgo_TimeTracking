@@ -2,6 +2,7 @@ import type { LucideIcon } from 'lucide-react';
 import {
   BarChart3,
   Briefcase,
+  CalendarCheck2,
   FileText,
   FolderKanban,
   LayoutDashboard,
@@ -28,6 +29,7 @@ export const DESTINATIONS: Destination[] = [
   { label: 'Invoices', to: '/invoices', icon: FileText, key: 'i', keywords: 'billing bill' },
   { label: 'Tags', to: '/tags', icon: Tag },
   { label: 'Talk to your alter ego', to: '/coach/chat', icon: Sparkles, key: 'a', keywords: 'coach chat ai' },
+  { label: 'Today with your alter ego', to: '/coach/notifications', icon: CalendarCheck2, keywords: 'check-in checkin morning evening plan promise alerts' },
   { label: 'Profile', to: '/profile', icon: UserRound },
   { label: 'Settings', to: '/settings', icon: Settings, key: 's' },
 ];

@@ -5,7 +5,7 @@ import {
   ArrowUpRight,
   BarChart2,
   BarChart3,
-  BellRing,
+  CalendarCheck2,
   Briefcase,
   Database,
   FileText,
@@ -181,9 +181,9 @@ const Sidebar = ({ mobileOpen, onMobileClose }: SidebarProps) => {
               the names those screens actually use. */}
           <NavGroup label="Alter Ego">
             <NavItem icon={Sparkles} label="Talk" to="/coach/chat" external onNavigate={onMobileClose} />
-            <NavItem icon={Database} label="My Memory" to="/coach/knowledge" external onNavigate={onMobileClose} />
+            <NavItem icon={CalendarCheck2} label="Today" to="/coach/notifications" external onNavigate={onMobileClose} />
             <NavItem icon={BarChart2} label="Insights" to="/coach/analytics" external onNavigate={onMobileClose} />
-            <NavItem icon={BellRing} label="Alerts" to="/coach/notifications" external onNavigate={onMobileClose} />
+            <NavItem icon={Database} label="Memory" to="/coach/knowledge" external onNavigate={onMobileClose} />
           </NavGroup>
 
           <NavGroup label="Manage">

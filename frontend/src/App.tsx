@@ -134,7 +134,8 @@ const ProtectedRoutes = () => {
   // people actually leave open — is enough to be reached.
   useNudges({
     enabled: isAuthenticated && Boolean(user?.onboardingCompleted),
-    onOpen: () => navigate('/coach/chat'),
+    onOpen: ({ beat }) =>
+      navigate(beat === 'morning' || beat === 'evening' ? `/coach/notifications?checkin=${beat}` : '/coach/chat'),
   });
 
   useEffect(() => {

@@ -100,13 +100,19 @@ const buildCoachLaunchUrl = (
   embedMode: boolean,
   bridgeToken?: string | null,
   targetView: CoachTargetView = 'chat',
-  returnPath = '/coach/launcher'
+  returnPath = '/coach/launcher',
+  /** Open this check-in once there. */
+  checkIn: string | null = null
 ): string => {
   try {
     const parsed = new URL(url, window.location.origin);
     parsed.searchParams.set('from', 'alterego');
     parsed.searchParams.set('view', targetView);
     parsed.searchParams.set('return_url', `${window.location.origin}${returnPath}`);
+
+    if (checkIn === 'morning' || checkIn === 'evening') {
+      parsed.searchParams.set('checkin', checkIn);
+    }
 
     if (embedMode) {
       parsed.searchParams.set('embed', '1');

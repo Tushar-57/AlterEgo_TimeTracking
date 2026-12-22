@@ -1,5 +1,6 @@
 import { ArrowUpRight, CalendarClock, Eye, ExternalLink, LineChart, Sparkles, Wand2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { PageHeader } from '../ui/PageHeader';
 // Shared with the chat surface, so there is one allowlist and one handoff.
 import {
@@ -124,6 +125,8 @@ const CoachWorkspace = ({
   const [bridgeToken, setBridgeToken] = useState<string | null>(null);
   const [bridgeTokenExpiresAt, setBridgeTokenExpiresAt] = useState<number>(0);
   const containerRef = useRef<HTMLDivElement>(null);
+  // A reminder can ask for its check-in to be open on arrival.
+  const checkIn = useSearchParams()[0].get('checkin');
   const hasAutoLaunchedRef = useRef(false);
   const resolvedReturnPath = returnPath ?? (autoLaunch ? '/dashboard' : '/coach/launcher');
 
@@ -187,8 +190,8 @@ const CoachWorkspace = ({
     if (!coachSrc) {
       return null;
     }
-    return buildCoachLaunchUrl(coachSrc, true, bridgeToken, targetView, resolvedReturnPath);
-  }, [bridgeToken, coachSrc, resolvedReturnPath, targetView]);
+    return buildCoachLaunchUrl(coachSrc, true, bridgeToken, targetView, resolvedReturnPath, checkIn);
+  }, [bridgeToken, checkIn, coachSrc, resolvedReturnPath, targetView]);
 
   const openCoach = useCallback((newTab: boolean) => {
     if (!coachSrc) {
@@ -201,7 +204,7 @@ const CoachWorkspace = ({
     const popup = newTab ? window.open('about:blank', '_blank', 'noopener,noreferrer') : null;
 
     const navigateToCoach = (token: string | null) => {
-      const launchUrl = buildCoachLaunchUrl(coachSrc, false, token, targetView, resolvedReturnPath);
+      const launchUrl = buildCoachLaunchUrl(coachSrc, false, token, targetView, resolvedReturnPath, checkIn);
 
       if (newTab) {
         if (popup) {
@@ -224,7 +227,7 @@ const CoachWorkspace = ({
     void ensureBridgeToken()
       .then((token) => navigateToCoach(token))
       .catch(() => navigateToCoach(null));
-  }, [coachSrc, ensureBridgeToken, resolvedReturnPath, targetView]);
+  }, [checkIn, coachSrc, ensureBridgeToken, resolvedReturnPath, targetView]);
 
   useEffect(() => {
     if (!autoLaunch || !coachSrc || hasAutoLaunchedRef.current) {
@@ -236,9 +239,9 @@ const CoachWorkspace = ({
   }, [autoLaunch, coachSrc, openCoach]);
 
   const viewLabel = targetView === 'analytics'
-    ? 'Analytics'
+    ? 'Insights'
     : targetView === 'notifications'
-      ? 'AI Notifications'
+      ? 'Today'
     : targetView === 'knowledge'
       ? 'Memory'
       : 'Coach';
