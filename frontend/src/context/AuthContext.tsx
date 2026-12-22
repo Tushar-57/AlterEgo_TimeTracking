@@ -101,6 +101,10 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   useEffect(() => {
     // On mount, validate session via cookie only
     const validateAuth = async (): Promise<boolean> => {
+      const storedToken = getStoredAuthToken();
+      // Signing in while this is still waiting puts a new token in place. Its
+      // answer is about the old one, and must not sign them back out.
+      const isStale = () => getStoredAuthToken() !== storedToken;
       const setUnauthenticatedState = () => {
         setState(prev => ({
           ...prev,
@@ -118,7 +122,6 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       try {
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 8000);
-        const storedToken = getStoredAuthToken();
         const headers: HeadersInit = {};
         if (storedToken) {
           headers['Authorization'] = `Bearer ${storedToken}`;
@@ -130,6 +133,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           headers,
         });
         clearTimeout(timeoutId);
+        if (isStale()) return false;
         if (response.status === 401 || response.status === 403) {
           // The server rejected this token; stop sending it.
           clearStoredAuthToken();
@@ -158,7 +162,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           return false;
         }
       } catch {
-        setUnauthenticatedState();
+        if (!isStale()) setUnauthenticatedState();
         return false;
       }
     };

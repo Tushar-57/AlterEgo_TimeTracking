@@ -257,8 +257,8 @@ const ChatOnboarding: React.FC<ChatOnboardingProps> = ({ onComplete }) => {
       await simulateTyping();
       await addMessage(
         <div className="space-y-3">
-          <h2 className="text-xl font-bold text-foreground">Welcome to AlterEgo</h2>
-          <p className="text-muted-foreground">Ready to become your best self? Let's begin!</p>
+          <h2 className="text-xl font-bold text-foreground">Welcome to Alter Ego</h2>
+          <p className="text-muted-foreground">Five steps, so it knows who you want to become.</p>
         </div>,
         'assistant'
       );
@@ -309,8 +309,8 @@ const ChatOnboarding: React.FC<ChatOnboardingProps> = ({ onComplete }) => {
       if (!isMounted) return;
       await addMessage(
         <div className="space-y-3">
-          <h2 className="text-xl font-bold text-foreground">Welcome to AlterEgo</h2>
-          <p className="text-muted-foreground">Ready to become your best self with AI !</p>
+          <h2 className="text-xl font-bold text-foreground">Welcome to Alter Ego</h2>
+          <p className="text-muted-foreground">Five steps, so it knows who you want to become.</p>
         </div>,
         'assistant'
       );
@@ -329,8 +329,8 @@ const ChatOnboarding: React.FC<ChatOnboardingProps> = ({ onComplete }) => {
       <div className="p-4 z-20">
         <ProgressBar currentStep={currentStep} tone={null} />
       </div>
-      <div className="flex-1 overflow-auto relative">
-        <ChatContainer messages={messages} isTyping={isTyping} className="pb-12 min-h-full" coachAvatar="">
+      <div className="relative flex-1 overflow-x-clip">
+        <ChatContainer messages={messages} isTyping={isTyping} className="mx-auto min-h-full w-full max-w-3xl px-4 pb-12" coachAvatar="">
           <AnimatePresence mode="wait">
             {!isTyping && currentStep !== 'complete' && (
               <motion.div
@@ -339,7 +339,7 @@ const ChatOnboarding: React.FC<ChatOnboardingProps> = ({ onComplete }) => {
                 animate={{ opacity: 1, x: 0 }}
                 exit={{ opacity: 0, x: -20 }}
                 transition={{ duration: 0.2 }}
-                className="mx-auto max-w-2xl w-full my-6 px-4"
+                className="mx-auto my-6 w-full max-w-2xl"
               >
                 {currentStep === 'intro' && (
                   // <ChatBubble isUser={true}>

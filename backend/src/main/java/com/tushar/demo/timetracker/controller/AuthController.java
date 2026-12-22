@@ -11,6 +11,7 @@ import com.tushar.demo.timetracker.model.Users;
 import com.tushar.demo.timetracker.repository.UserRepository;
 import com.tushar.demo.timetracker.service.AuthEmailValidationService;
 import com.tushar.demo.timetracker.service.MailerooEmailService;
+import com.tushar.demo.timetracker.service.OneTimeCodes;
 import com.tushar.demo.timetracker.service.ProjectService;
 
 import java.security.SecureRandom;
@@ -113,7 +114,7 @@ public class AuthController {
 	@PostMapping("/signup")
 	public ResponseEntity<?> registerUser(@Valid @RequestBody SignupRequest signupRequest) {
 		String normalizedEmail = normalizeEmail(signupRequest.email());
-		String verificationCode = null;
+		IssuedCode verificationCode = null;
 
 		AuthEmailValidationService.ValidationResult emailValidation =
 			authEmailValidationService.validateForSignup(normalizedEmail);
@@ -121,7 +122,7 @@ public class AuthController {
 			return ResponseEntity.badRequest().body(
 				Map.of(
 					"error", "INVALID_EMAIL",
-					"message", "Please provide a valid email address with a deliverable domain"
+					"message", "That email address can't receive mail. Check the part after the @."
 				)
 			);
 		}
@@ -133,6 +134,12 @@ public class AuthController {
 			Users currentUser = existingUser.get();
 			if (!currentUser.isEmailVerified()) {
 				verificationCode = restartUnverifiedSignup(currentUser, name, signupRequest.password());
+			} else {
+				// The page cannot say "you already have an account" without telling
+				// strangers who has one, so the inbox says it. Without this the
+				// person waits for a code that is never sent.
+				verificationCode = new IssuedCode(null,
+					mailerooEmailService.sendAccountExists(currentUser.getEmail(), currentUser.getName()).sent());
 			}
 			logger.info("Signup requested for existing email: {}", normalizedEmail);
 			return genericSignupAcceptedResponse(verificationCode);
@@ -172,7 +179,7 @@ public class AuthController {
 	 * also let whoever registered an address first keep their own password on an
 	 * account the inbox owner then verified.
 	 */
-	private String restartUnverifiedSignup(Users user, String name, String rawPassword) {
+	private IssuedCode restartUnverifiedSignup(Users user, String name, String rawPassword) {
 		user.setName(name);
 		user.setPassword(passwordEncoder.encode(rawPassword));
 		ensureDefaultProject(user);
@@ -208,23 +215,11 @@ public class AuthController {
 					.orElseThrow(() -> new UsernameNotFoundException("User not found"));
 
 			if (requireVerifiedEmailForLogin && !user.isEmailVerified()) {
-				String verificationCode = issueAndSendEmailVerification(user);
+				IssuedCode verificationCode = issueAndSendEmailVerification(user);
 				return unverifiedEmailResponse(verificationCode);
 			}
 
-			String jwt = jwtUtils.generateToken(user, user.getTokenVersion());
-			addAuthCookie(response, jwt, isSecureRequest(request));
-
-			return ResponseEntity.ok(Map.of(
-					"message", "Login successful",
-					"token", jwt,
-					"user", Map.of(
-						"id", user.getId(),
-						"name", user.getName(),
-						"email", user.getEmail(),
-						"onboardingCompleted", user.isOnboardingCompleted()
-					)
-			));
+			return signedInResponse(user, "Login successful", request, response);
 
 		} catch (AuthenticationException e) {
 			// A database that cannot hand out a connection surfaces here as an
@@ -359,7 +354,7 @@ public class AuthController {
 	@PostMapping("/email-verification/request")
 	public ResponseEntity<?> requestEmailVerification(@Valid @RequestBody EmailVerificationRequest verificationRequest) {
 		String normalizedEmail = normalizeEmail(verificationRequest.email());
-		String verificationCode = null;
+		IssuedCode verificationCode = null;
 
 		Optional<Users> userOptional = userRepository.findByEmail(normalizedEmail);
 		if (userOptional.isPresent() && !userOptional.get().isEmailVerified()) {
@@ -369,15 +364,16 @@ public class AuthController {
 
 		Map<String, Object> responsePayload = new HashMap<>();
 		responsePayload.put("message", "If the account exists, a verification code has been sent. Please check inbox and spam folder.");
-		if (returnVerificationCodeInResponse && verificationCode != null) {
-			responsePayload.put("devCode", verificationCode);
-		}
+		describeDelivery(responsePayload, verificationCode, returnVerificationCodeInResponse);
 
 		return ResponseEntity.status(HttpStatus.ACCEPTED).body(responsePayload);
 	}
 
 	@PostMapping("/email-verification/confirm")
-	public ResponseEntity<?> confirmEmailVerification(@Valid @RequestBody EmailVerificationConfirmRequest verificationConfirmRequest) {
+	public ResponseEntity<?> confirmEmailVerification(
+			@Valid @RequestBody EmailVerificationConfirmRequest verificationConfirmRequest,
+			HttpServletRequest request,
+			HttpServletResponse response) {
 		String normalizedEmail = normalizeEmail(verificationConfirmRequest.email());
 		Users user = userRepository.findByEmail(normalizedEmail).orElse(null);
 
@@ -390,19 +386,22 @@ public class AuthController {
 		}
 
 		if (user.getEmailVerificationAttempts() >= emailVerificationMaxAttempts || hasEmailVerificationCodeExpired(user)) {
+			logger.info("Verification code for {} has expired or was tried too often", normalizedEmail);
 			clearEmailVerificationState(user);
 			userRepository.save(user);
 			return invalidEmailVerificationCodeResponse();
 		}
 
-		boolean codeMatches = passwordEncoder.matches(
+		boolean codeMatches = OneTimeCodes.matches(
+			passwordEncoder,
 			emailVerificationCodeSecret(verificationConfirmRequest.code()),
-			user.getEmailVerificationCodeHash() == null ? "" : user.getEmailVerificationCodeHash()
+			user.getEmailVerificationCodeHash()
 		);
 
 		if (!codeMatches) {
 			user.setEmailVerificationAttempts(user.getEmailVerificationAttempts() + 1);
 			userRepository.save(user);
+			logger.info("Wrong verification code for {} (try {})", normalizedEmail, user.getEmailVerificationAttempts());
 			return invalidEmailVerificationCodeResponse();
 		}
 
@@ -411,21 +410,28 @@ public class AuthController {
 		clearEmailVerificationState(user);
 		userRepository.save(user);
 		ensureDefaultProject(user);
+		logger.info("Email verified for {}", normalizedEmail);
 
-		return ResponseEntity.ok(Map.of("message", "Email verified successfully. You can now sign in."));
+		// The code proves the inbox is theirs, which is all a password reset asks
+		// for too. Sending them to type the password they chose a minute ago adds
+		// nothing but a place to get stuck.
+		return signedInResponse(user, "Email verified", request, response);
 	}
 
 	@PostMapping("/password-reset/request")
 	public ResponseEntity<?> requestPasswordReset(@Valid @RequestBody PasswordResetRequest resetRequest) {
 		String normalizedEmail = normalizeEmail(resetRequest.email());
-		String generatedCode = null;
+		IssuedCode issued = null;
 
 		Optional<Users> userOptional = userRepository.findByEmail(normalizedEmail);
 		if (userOptional.isPresent()) {
 			Users user = userOptional.get();
-			generatedCode = generateOtpCode();
+			String generatedCode = generateOtpCode();
 
-			user.setPasswordResetCodeHash(passwordEncoder.encode(resetCodeSecret(generatedCode)));
+			user.setPasswordResetCodeHash(OneTimeCodes.withNewest(
+				passwordEncoder.encode(resetCodeSecret(generatedCode)),
+				user.getPasswordResetCodeHash(),
+				user.getPasswordResetCodeExpiresAt()));
 			user.setPasswordResetCodeExpiresAt(Instant.now().plus(Duration.ofMinutes(resetCodeTtlMinutes)));
 			user.setPasswordResetAttempts(0);
 			userRepository.save(user);
@@ -440,14 +446,13 @@ public class AuthController {
 				logger.warn("Password reset email delivery did not complete for {}: {}", normalizedEmail, deliveryResult.message());
 			}
 
+			issued = new IssuedCode(generatedCode, deliveryResult.sent());
 			logger.info("Password reset requested for user {}", normalizedEmail);
 		}
 
 		Map<String, Object> responsePayload = new HashMap<>();
 		responsePayload.put("message", "If the account exists, a password reset code has been sent. Please check inbox and spam folder.");
-		if (returnResetCodeInResponse && generatedCode != null) {
-			responsePayload.put("devCode", generatedCode);
-		}
+		describeDelivery(responsePayload, issued, returnResetCodeInResponse);
 
 		return ResponseEntity.status(HttpStatus.ACCEPTED).body(responsePayload);
 	}
@@ -470,9 +475,10 @@ public class AuthController {
 			return invalidResetCodeResponse();
 		}
 
-		boolean codeMatches = passwordEncoder.matches(
+		boolean codeMatches = OneTimeCodes.matches(
+			passwordEncoder,
 			resetCodeSecret(resetConfirmRequest.code()),
-			user.getPasswordResetCodeHash() == null ? "" : user.getPasswordResetCodeHash()
+			user.getPasswordResetCodeHash()
 		);
 
 		if (!codeMatches) {
@@ -484,51 +490,93 @@ public class AuthController {
 		user.setPassword(passwordEncoder.encode(resetConfirmRequest.newPassword()));
 		user.setTokenVersion(user.getTokenVersion() + 1);
 		clearPasswordResetState(user);
+		if (!user.isEmailVerified()) {
+			// The reset code came from that inbox, so the address is proven. Asking
+			// for a second code right after locked out anyone who signed up, lost
+			// the first email, and tried "Forgot password" instead.
+			user.setEmailVerified(true);
+			user.setEmailVerifiedAt(Instant.now());
+			clearEmailVerificationState(user);
+			ensureDefaultProject(user);
+		}
 		userRepository.save(user);
+		logger.info("Password reset completed for {}", normalizedEmail);
 
-		addLogoutCookie(response, isSecureRequest(request));
-		SecurityContextHolder.clearContext();
-
-		return ResponseEntity.ok(Map.of("message", "Password updated successfully. Please sign in again."));
+		// Every other session ended with the token version; this one starts fresh.
+		return signedInResponse(user, "Password updated", request, response);
 	}
 
-	private ResponseEntity<?> genericSignupAcceptedResponse(String verificationCode) {
+	private ResponseEntity<?> genericSignupAcceptedResponse(IssuedCode verificationCode) {
 		Map<String, Object> responsePayload = new HashMap<>();
 		responsePayload.put("message", "If the signup details are valid, we have sent a verification code to your email. Please check inbox and spam folder.");
-		if (returnVerificationCodeInResponse && verificationCode != null) {
-			responsePayload.put("devCode", verificationCode);
-		}
+		describeDelivery(responsePayload, verificationCode, returnVerificationCodeInResponse);
 		return ResponseEntity.status(HttpStatus.ACCEPTED).body(responsePayload);
 	}
 
-	private ResponseEntity<?> unverifiedEmailResponse(String verificationCode) {
+	/**
+	 * Says when the email could not be handed over, so the page does not tell
+	 * someone to keep checking an inbox nothing was sent to.
+	 */
+	private void describeDelivery(Map<String, Object> payload, IssuedCode issued, boolean includeCode) {
+		if (issued == null) {
+			return;
+		}
+		if (!issued.emailed()) {
+			payload.put("emailFailed", true);
+		}
+		if (includeCode && issued.code() != null) {
+			payload.put("devCode", issued.code());
+		}
+	}
+
+	private ResponseEntity<?> signedInResponse(Users user, String message, HttpServletRequest request,
+			HttpServletResponse response) {
+		String jwt = jwtUtils.generateToken(user, user.getTokenVersion());
+		addAuthCookie(response, jwt, isSecureRequest(request));
+		return ResponseEntity.ok(Map.of(
+			"message", message,
+			"token", jwt,
+			"user", Map.of(
+				"id", user.getId(),
+				"name", user.getName(),
+				"email", user.getEmail(),
+				"onboardingCompleted", user.isOnboardingCompleted()
+			)
+		));
+	}
+
+	private ResponseEntity<?> unverifiedEmailResponse(IssuedCode verificationCode) {
 		Map<String, Object> responsePayload = new HashMap<>();
 		responsePayload.put("error", "EMAIL_NOT_VERIFIED");
 		responsePayload.put("message", "Please verify your email before signing in. A new code has been sent if your account exists. Check inbox and spam folder.");
-		if (returnVerificationCodeInResponse && verificationCode != null) {
-			responsePayload.put("devCode", verificationCode);
-		}
+		describeDelivery(responsePayload, verificationCode, returnVerificationCodeInResponse);
 		return ResponseEntity.status(HttpStatus.FORBIDDEN).body(responsePayload);
 	}
 
 	private ResponseEntity<?> invalidEmailVerificationCodeResponse() {
 		return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of(
 			"error", "INVALID_EMAIL_VERIFICATION_CODE",
-			"message", "Verification code is invalid or expired"
+			"message", "That code isn't right, or it has run out. Check the newest email, or send a new code."
 		));
 	}
 
 	private ResponseEntity<?> invalidResetCodeResponse() {
 		return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of(
 			"error", "INVALID_RESET_CODE",
-			"message", "Reset code is invalid or expired"
+			"message", "That code isn't right, or it has run out. Check the newest email, or send a new code."
 		));
 	}
 
-	private String issueAndSendEmailVerification(Users user) {
+	/** A code that was issued, and whether the email carrying it was accepted for delivery. */
+	private record IssuedCode(String code, boolean emailed) {}
+
+	private IssuedCode issueAndSendEmailVerification(Users user) {
 		String verificationCode = generateOtpCode();
 
-		user.setEmailVerificationCodeHash(passwordEncoder.encode(emailVerificationCodeSecret(verificationCode)));
+		user.setEmailVerificationCodeHash(OneTimeCodes.withNewest(
+			passwordEncoder.encode(emailVerificationCodeSecret(verificationCode)),
+			user.getEmailVerificationCodeHash(),
+			user.getEmailVerificationCodeExpiresAt()));
 		user.setEmailVerificationCodeExpiresAt(Instant.now().plus(Duration.ofMinutes(emailVerificationCodeTtlMinutes)));
 		user.setEmailVerificationAttempts(0);
 		userRepository.save(user);
@@ -544,7 +592,7 @@ public class AuthController {
 			logger.warn("Email verification delivery did not complete for {}: {}", user.getEmail(), deliveryResult.message());
 		}
 
-		return verificationCode;
+		return new IssuedCode(verificationCode, deliveryResult.sent());
 	}
 
 	private String extractToken(String authHeader, String authCookieToken) {

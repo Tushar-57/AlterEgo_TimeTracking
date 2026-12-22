@@ -57,24 +57,21 @@ public class MailerooEmailService {
 
     public DeliveryResult sendVerificationCode(String recipientEmail, String recipientName, String code, long codeTtlMinutes) {
         String safeName = StringUtils.hasText(recipientName) ? recipientName.trim() : "there";
-        String subject = "Verify your AlterEgo account";
+        String subject = code + " is your Alter Ego code";
 
         String plainBody = String.join("\n", List.of(
             "Hi " + safeName + ",",
             "",
-            "Your AlterEgo verification code is: " + code,
+            "Your Alter Ego verification code is: " + code,
             "This code expires in " + codeTtlMinutes + " minutes.",
-            "",
-            "If you do not see this email in your inbox, check your spam or junk folder.",
             "",
             "If you did not create this account, you can safely ignore this email."
         ));
 
         String htmlBody = "<p>Hi " + escapeHtml(safeName) + ",</p>"
-            + "<p>Your AlterEgo verification code is:</p>"
+            + "<p>Your Alter Ego verification code is:</p>"
             + "<p style='font-size:24px;font-weight:700;letter-spacing:2px;margin:12px 0;'>" + escapeHtml(code) + "</p>"
             + "<p>This code expires in " + codeTtlMinutes + " minutes.</p>"
-            + "<p>If you do not see this email in your inbox, please check your spam or junk folder.</p>"
             + "<p>If you did not create this account, you can safely ignore this email.</p>";
 
         return sendBasicEmail(recipientEmail, safeName, subject, plainBody, htmlBody, Map.of("flow", "email_verification"));
@@ -82,27 +79,40 @@ public class MailerooEmailService {
 
     public DeliveryResult sendPasswordResetCode(String recipientEmail, String recipientName, String code, long codeTtlMinutes) {
         String safeName = StringUtils.hasText(recipientName) ? recipientName.trim() : "there";
-        String subject = "Reset your AlterEgo password";
+        String subject = code + " is your Alter Ego password reset code";
 
         String plainBody = String.join("\n", List.of(
             "Hi " + safeName + ",",
             "",
-            "Your AlterEgo password reset code is: " + code,
+            "Your Alter Ego password reset code is: " + code,
             "This code expires in " + codeTtlMinutes + " minutes.",
-            "",
-            "If you do not see this email in your inbox, check your spam or junk folder.",
             "",
             "If you did not request this password reset, you can safely ignore this email."
         ));
 
         String htmlBody = "<p>Hi " + escapeHtml(safeName) + ",</p>"
-            + "<p>Your AlterEgo password reset code is:</p>"
+            + "<p>Your Alter Ego password reset code is:</p>"
             + "<p style='font-size:24px;font-weight:700;letter-spacing:2px;margin:12px 0;'>" + escapeHtml(code) + "</p>"
             + "<p>This code expires in " + codeTtlMinutes + " minutes.</p>"
-            + "<p>If you do not see this email in your inbox, please check your spam or junk folder.</p>"
             + "<p>If you did not request this password reset, you can safely ignore this email.</p>";
 
         return sendBasicEmail(recipientEmail, safeName, subject, plainBody, htmlBody, Map.of("flow", "password_reset"));
+    }
+
+    /** For someone who signs up with an address that already has an account. */
+    public DeliveryResult sendAccountExists(String recipientEmail, String recipientName) {
+        String safeName = StringUtils.hasText(recipientName) ? recipientName.trim() : "there";
+        String line = "Someone just tried to create an Alter Ego account with this address, and it already has one.";
+        String next = "If that was you, there is no code to enter: go back to Alter Ego and sign in."
+            + " If the password is gone, choose \"Forgot password?\" there.";
+        String otherwise = "If it was not you, nothing has changed and you can ignore this email.";
+
+        String plainBody = String.join("\n", List.of("Hi " + safeName + ",", "", line, "", next, "", otherwise));
+        String htmlBody = "<p>Hi " + escapeHtml(safeName) + ",</p><p>" + escapeHtml(line) + "</p><p>"
+            + escapeHtml(next) + "</p><p>" + escapeHtml(otherwise) + "</p>";
+
+        return sendBasicEmail(recipientEmail, safeName, "You already have an Alter Ego account", plainBody, htmlBody,
+            Map.of("flow", "account_exists"));
     }
 
     private DeliveryResult sendBasicEmail(

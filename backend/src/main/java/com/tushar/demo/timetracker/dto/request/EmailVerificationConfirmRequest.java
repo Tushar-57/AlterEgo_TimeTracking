@@ -9,6 +9,6 @@ public record EmailVerificationConfirmRequest(
     @NotBlank @Email @Size(max = 254)
     String email,
 
-    @NotBlank @Pattern(regexp = "^[0-9]{6}$")
+    @NotBlank @Pattern(regexp = "^[0-9]{6}$", message = "The code is 6 digits")
     String code
 ) {}

@@ -143,7 +143,6 @@ const StepMentor: React.FC<StepMentorProps> = ({ onSelect, onBack }) => {
               >
                 <motion.div
                   className="absolute inset-0 bg-gradient-to-br from-primary/20 to-primary/5 opacity-10 group-hover:opacity-5 transition-opacity duration-300"
-                  onClick={(e) => e.stopPropagation()}
                 />
                 {archetype === arch.type && (
                   <div className="absolute top-4 right-4 pointer-events-none">
@@ -154,7 +153,6 @@ const StepMentor: React.FC<StepMentorProps> = ({ onSelect, onBack }) => {
                   <motion.div
                     className="inline-block p-3 rounded-2xl bg-gradient-to-br from-primary to-primary/70 shadow-sm text-white mb-6 group-hover:scale-110 transition-transform duration-300"
                     animate={{ scale: [1, 1.05, 1], transition: { repeat: Infinity, duration: 2 } }}
-                    onClick={(e) => e.stopPropagation()}
                   >
                     {arch.icon}
                   </motion.div>
@@ -225,7 +223,6 @@ const StepMentor: React.FC<StepMentorProps> = ({ onSelect, onBack }) => {
               >
                 <motion.div
                   className="absolute inset-0 bg-gradient-to-br from-primary/20 to-primary/5 opacity-10 group-hover:opacity-5 transition-opacity duration-300"
-                  onClick={(e) => e.stopPropagation()}
                 />
                 {style === sty.type && (
                   <div className="absolute top-4 right-4 pointer-events-none">
@@ -236,7 +233,6 @@ const StepMentor: React.FC<StepMentorProps> = ({ onSelect, onBack }) => {
                   <motion.div
                     className="inline-block p-3 rounded-2xl bg-gradient-to-br from-primary to-primary/70 shadow-sm text-white mb-6 group-hover:scale-110 transition-transform duration-300"
                     animate={{ scale: [1, 1.05, 1], transition: { repeat: Infinity, duration: 2 } }}
-                    onClick={(e) => e.stopPropagation()}
                   >
                     {sty.icon}
                   </motion.div>
