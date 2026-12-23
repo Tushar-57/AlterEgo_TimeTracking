@@ -11,6 +11,8 @@ export type TourStop = {
   title: string;
   body: string;
   points?: { name: string; text: string }[];
+  /** Has a tour of its own, which this one can hand over to and be handed back by. */
+  opens?: { path: string; label: string };
   /** Where the phone layout differs. */
   phone?: { target?: string; body?: string };
 };
@@ -67,14 +69,15 @@ export const TOUR_STOPS: TourStop[] = [
     path: '/dashboard',
     target: 'alter-ego',
     title: 'Your alter ego has its own pages',
-    body: 'They open in their own view, and bring you back here after.',
+    body: 'They open in their own view. The tour can take you through them, then bring you back here.',
     points: [
       { name: 'Talk', text: 'the full chat' },
       { name: 'Today', text: 'your morning and evening check-in' },
       { name: 'Insights', text: 'what you meant to do, next to what you did' },
       { name: 'Memory', text: 'what it knows about you, and how to correct it' },
     ],
-    phone: { target: 'more', body: 'Find them under More, with every other page.' },
+    phone: { target: 'more', body: 'Find them under More. The tour can take you through them, then bring you back here.' },
+    opens: { path: '/coach/chat?tour=1', label: 'Show me those' },
   },
   {
     group: 'Looking back',

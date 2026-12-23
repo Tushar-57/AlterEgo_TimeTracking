@@ -126,7 +126,10 @@ const CoachWorkspace = ({
   const [bridgeTokenExpiresAt, setBridgeTokenExpiresAt] = useState<number>(0);
   const containerRef = useRef<HTMLDivElement>(null);
   // A reminder can ask for its check-in to be open on arrival.
-  const checkIn = useSearchParams()[0].get('checkin');
+  const [searchParams] = useSearchParams();
+  const checkIn = searchParams.get('checkin');
+  // Our own tour hands over to the coach's here.
+  const tour = searchParams.get('tour') === '1';
   const hasAutoLaunchedRef = useRef(false);
   const resolvedReturnPath = returnPath ?? (autoLaunch ? '/dashboard' : '/coach/launcher');
 
@@ -204,7 +207,7 @@ const CoachWorkspace = ({
     const popup = newTab ? window.open('about:blank', '_blank', 'noopener,noreferrer') : null;
 
     const navigateToCoach = (token: string | null) => {
-      const launchUrl = buildCoachLaunchUrl(coachSrc, false, token, targetView, resolvedReturnPath, checkIn);
+      const launchUrl = buildCoachLaunchUrl(coachSrc, false, token, targetView, resolvedReturnPath, checkIn, tour);
 
       if (newTab) {
         if (popup) {
@@ -219,7 +222,10 @@ const CoachWorkspace = ({
         return;
       }
 
-      window.location.assign(launchUrl);
+      // This page only passes them on. Left in the history, Back would land here
+      // and be sent forward again.
+      if (autoLaunch) window.location.replace(launchUrl);
+      else window.location.assign(launchUrl);
     };
 
     void preSyncPromise.catch(() => undefined);
@@ -227,7 +233,7 @@ const CoachWorkspace = ({
     void ensureBridgeToken()
       .then((token) => navigateToCoach(token))
       .catch(() => navigateToCoach(null));
-  }, [checkIn, coachSrc, ensureBridgeToken, resolvedReturnPath, targetView]);
+  }, [autoLaunch, checkIn, coachSrc, ensureBridgeToken, resolvedReturnPath, targetView, tour]);
 
   useEffect(() => {
     if (!autoLaunch || !coachSrc || hasAutoLaunchedRef.current) {

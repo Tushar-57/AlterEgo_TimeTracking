@@ -134,6 +134,11 @@ const RunningTour = ({ at }: { at: number }) => {
     goToStop(next);
   };
 
+  const openPages = (to: string) => {
+    endTour();
+    navigate(to);
+  };
+
   const leave = () => {
     endTour();
     toast({ title: 'Tour closed', description: 'Pick “Show me around” in the menu to see it again.' });
@@ -174,7 +179,7 @@ const RunningTour = ({ at }: { at: number }) => {
         <div
           aria-hidden="true"
           className="fixed rounded-2xl ring-2 ring-primary transition-all duration-200 motion-reduce:transition-none"
-          style={{ ...light, boxShadow: '0 0 0 200vmax rgb(8 8 20 / 0.62)' }}
+          style={{ ...light, boxShadow: '0 0 0 100vmax rgb(8 8 20 / 0.62)' }}
         />
       ) : (
         <div aria-hidden="true" className="fixed inset-0 bg-[rgb(8_8_20_/_0.62)]" />
@@ -196,7 +201,7 @@ const RunningTour = ({ at }: { at: number }) => {
             </span>
             <Title innerRef={titleRef}>You’re in. Want a look around?</Title>
             <p className="mt-2 text-sm text-muted-foreground">
-              Two minutes, every page, and you can stop at any point. It’s in the menu as “Show me around” if you’d rather do it later.
+              A few minutes, every page, and you can stop at any point. It’s in the menu as “Show me around” if you’d rather do it later.
             </p>
             <div className="mt-5 flex gap-2">
               <TourButton onClick={endTour}>Not now</TourButton>
@@ -261,8 +266,9 @@ const RunningTour = ({ at }: { at: number }) => {
                   <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Back
                 </TourButton>
               )}
-              <TourButton primary onClick={() => move(at + 1)}>
-                {at + 1 < TOUR_STOPS.length ? `Next: ${TOUR_STOPS[at + 1].name}` : 'Finish'}
+              {stop.opens && <TourButton onClick={() => move(at + 1)}>Skip</TourButton>}
+              <TourButton primary onClick={() => (stop.opens ? openPages(stop.opens.path) : move(at + 1))}>
+                {stop.opens?.label ?? (at + 1 < TOUR_STOPS.length ? `Next: ${TOUR_STOPS[at + 1].name}` : 'Finish')}
               </TourButton>
             </div>
           </>

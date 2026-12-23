@@ -102,7 +102,9 @@ const buildCoachLaunchUrl = (
   targetView: CoachTargetView = 'chat',
   returnPath = '/coach/launcher',
   /** Open this check-in once there. */
-  checkIn: string | null = null
+  checkIn: string | null = null,
+  /** Start the coach's own tour, which comes back to the return path after. */
+  tour = false
 ): string => {
   try {
     const parsed = new URL(url, window.location.origin);
@@ -112,6 +114,10 @@ const buildCoachLaunchUrl = (
 
     if (checkIn === 'morning' || checkIn === 'evening') {
       parsed.searchParams.set('checkin', checkIn);
+    }
+
+    if (tour) {
+      parsed.searchParams.set('tour', '1');
     }
 
     if (embedMode) {
